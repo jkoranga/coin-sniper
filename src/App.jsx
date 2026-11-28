@@ -762,63 +762,88 @@ export default function App() {
   const [backOnline,     setBackOnline]     = useState(false)
 
   const HOME_TAB    = '15m'
-  const activeTabRef = React.useRef(activeTab)
-  const showExitRef  = React.useRef(false)
-  const nativeExit = Boolean(window.Capacitor?.Plugins?.App?.exitApp || navigator.app?.exitApp)
+  const backScreenRef = React.useRef(null)
+  const scannerBackHandlers = React.useRef({})
   const leavingRef = React.useRef(false)
-  activeTabRef.current = activeTab
-  showExitRef.current  = showExitWarning
+  backScreenRef.current = { activeTab, showExitWarning, showLoginModal, showPatterns }
 
   // Persist session state on every change
   React.useEffect(() => { ssSaveTab(activeTab) },      [activeTab])
   React.useEffect(() => { ssSaveTapped(userTappedTabs) }, [userTappedTabs])
   useEffect(() => {
-    // Keep a history guard so browser/PWA back presses stay inside the app.
-    const armBackGuard = () => {
-      if (!nativeExit || leavingRef.current || window.history.state?.coinsSniperBackGuard) return
-      try { window.history.pushState({ coinsSniperBackGuard: true }, '', window.location.href) } catch (_) {}
+    const armBackGuard = (canLeave = window.navigation?.canGoBack ?? window.history.length > 1) => {
+      if (leavingRef.current || window.history.state?.coinsSniperBackGuard) return
+      try { window.history.pushState({ ...window.history.state, coinsSniperBackGuard: true, canLeave }, '') } catch {}
     }
     const handleBack = () => {
-      if (showExitRef.current) {
+      const screen = backScreenRef.current
+      if (screen.showExitWarning) {
         setShowExitWarning(false)
         setExitHint('')
-      } else {
-        const tab = activeTabRef.current
-        if (tab !== HOME_TAB) {
-          setActiveTab(HOME_TAB)
-          setPrevTab(tab)
-        } else {
-          setShowExitWarning(true)
-        }
+        return
       }
-      // Re-arm after the current navigation event has completed.
-      setTimeout(armBackGuard, 0)
+
+      const scannerPanelClosed = scannerBackHandlers.current[screen.activeTab]?.()
+      if (screen.activeTab !== HOME_TAB || screen.showLoginModal || screen.showPatterns || scannerPanelClosed) {
+        setShowLoginModal(false)
+        setShowPatterns(false)
+        setCreatePatternRequest(null)
+        setPrevTab(HOME_TAB)
+        setActiveTab(HOME_TAB)
+        return
+      }
+      setShowExitWarning(true)
     }
-    const handlePop = () => { if (nativeExit && !leavingRef.current) handleBack() }
-    const handleCordovaBack = e => {
-      e?.preventDefault?.()
+
+    let canLeave = window.history.state?.canLeave ?? window.navigation?.canGoBack ?? window.history.length > 1
+    const handlePop = () => {
+      if (leavingRef.current || window.history.state?.coinsSniperBackGuard) return
+      armBackGuard(canLeave)
+      handleBack()
+    }
+    const handleInteraction = () => {
+      if (window.history.state?.coinsSniperBackGuard) return
+      canLeave = window.navigation?.canGoBack ?? window.history.length > 1
+      armBackGuard(canLeave)
+    }
+    const handlePageShow = event => {
+      if (!event.persisted) return
+      leavingRef.current = false
+      armBackGuard(canLeave)
+    }
+    const handleCordovaBack = event => {
+      event.preventDefault()
       handleBack()
     }
 
-    armBackGuard()
-    if (nativeExit) window.addEventListener('popstate', handlePop)
-    document.addEventListener('backbutton', handleCordovaBack, false)
+    // Chrome can skip history entries created before a user gesture.
+    if (navigator.userActivation?.hasBeenActive) handleInteraction()
+    window.addEventListener('click', handleInteraction, true)
+    window.addEventListener('keydown', handleInteraction, true)
+    window.addEventListener('popstate', handlePop)
+    window.addEventListener('pageshow', handlePageShow)
+    document.addEventListener('backbutton', handleCordovaBack)
 
-    // Capacitor Android hardware-back is a separate event from popstate.
+    let disposed = false
     let capacitorBackListener
     try {
-      const appPlugin = window.Capacitor?.Plugins?.App
-      if (appPlugin?.addListener) {
-        const result = appPlugin.addListener('backButton', handleBack)
-        if (result?.then) result.then(listener => { capacitorBackListener = listener })
-        else capacitorBackListener = result
+      const listener = window.Capacitor?.Plugins?.App?.addListener?.('backButton', handleBack)
+      if (listener) {
+        Promise.resolve(listener).then(handle => {
+          if (disposed) handle?.remove?.()
+          else capacitorBackListener = handle
+        }).catch(() => {})
       }
-    } catch (_) {}
+    } catch {}
 
     return () => {
+      disposed = true
+      window.removeEventListener('click', handleInteraction, true)
+      window.removeEventListener('keydown', handleInteraction, true)
       window.removeEventListener('popstate', handlePop)
-      document.removeEventListener('backbutton', handleCordovaBack, false)
-      try { capacitorBackListener?.remove?.() } catch (_) {}
+      window.removeEventListener('pageshow', handlePageShow)
+      document.removeEventListener('backbutton', handleCordovaBack)
+      capacitorBackListener?.remove?.()
     }
   }, [])
 
@@ -1007,7 +1032,7 @@ export default function App() {
 
       {/* Exit warning */}
       {showExitWarning && (
-        <div style={{
+        <div role="alertdialog" aria-modal="true" aria-labelledby="exit-title" aria-describedby="exit-description" style={{
           position:'fixed', inset:0, zIndex:3000,
           display:'flex', alignItems:'center', justifyContent:'center',
           background:'rgba(0,0,0,0.75)', backdropFilter:'blur(6px)',
@@ -1020,8 +1045,8 @@ export default function App() {
           }}>
             <div style={{ fontSize:42, lineHeight:1 }}>🎯</div>
             <div style={{ textAlign:'center' }}>
-              <div style={{ fontWeight:800, fontSize:16, color:'var(--text)', marginBottom:6 }}>Exit Coins Sniper?</div>
-              <div style={{ fontSize:12, color:'var(--text2)', fontFamily:'var(--mono)', lineHeight:1.5, whiteSpace:'pre-line' }}>
+              <div id="exit-title" style={{ fontWeight:800, fontSize:16, color:'var(--text)', marginBottom:6 }}>Exit Coins Sniper?</div>
+              <div id="exit-description" style={{ fontSize:12, color:'var(--text2)', fontFamily:'var(--mono)', lineHeight:1.5, whiteSpace:'pre-line' }}>
                 {exitHint || (scanProgress.pct >= 0 ? 'A scan is running.\nExiting will stop it.' : 'Are you sure you want to exit?')}
               </div>
             </div>
@@ -1047,14 +1072,14 @@ export default function App() {
                 } catch(_) {}
 
                 if (exitHint) { setShowExitWarning(false); setExitHint(''); return }
-                // Browser navigation is controlled by the user, not a history trap.
-                if (window.history.length > 1) {
+                // Skip the guard and the app entry when returning to the previous page.
+                if (window.history.state?.coinsSniperBackGuard && window.history.state.canLeave) {
                   leavingRef.current = true
                   setShowExitWarning(false)
-                  window.history.back()
+                  window.history.go(-2)
                   return
                 }
-                setExitHint('To leave Coin Sniper, close this tab using your browser controls. Chrome does not allow websites to close their own tabs.')
+                setExitHint('Use your browser controls to close this tab or app.')
               }} style={{
                 flex:1, padding:'12px', borderRadius:10, cursor:'pointer',
                 border:'1.5px solid rgba(255,60,60,0.6)', background:'rgba(255,60,60,0.15)',
@@ -1150,6 +1175,7 @@ export default function App() {
             <ErrorBoundary>
               <DeltaScannerTab
                 timeframe={tab.id}
+                backHandlers={scannerBackHandlers}
                 settings={settings}
                 update={update}
                 saveNowWithPatch={saveNowWithPatch}
