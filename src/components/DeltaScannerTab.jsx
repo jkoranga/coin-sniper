@@ -414,6 +414,67 @@ function MiniCandleChart({ candles, timeframe = '15m' }) {
 }
 
 // ── Detail bottom sheet ────────────────────────────────────────────────────────
+const RESULT_CHART_TIMEFRAMES = ['15m', '30m', '1h', '4h', '1d']
+
+function ResultChart({ alert }) {
+  const signalTimeframe = alert.timeframe === 'Day' ? '1d' : alert.timeframe
+  const supportsMultiTimeframe = RESULT_CHART_TIMEFRAMES.includes(signalTimeframe)
+  const initialTimeframe = ['1m', '3m', '5m'].includes(signalTimeframe) ? '5m' : signalTimeframe
+  const [timeframe, setTimeframe] = useState(initialTimeframe)
+  const [loadedCharts, setLoadedCharts] = useState({})
+  const [failedTimeframe, setFailedTimeframe] = useState(null)
+  const savedTimeframe = alert.details?.chartTimeframe || signalTimeframe
+  const savedRun = alert.details?.run
+  const candles = timeframe === savedTimeframe && savedRun?.length >= 2
+    ? savedRun
+    : loadedCharts[timeframe]
+
+  useEffect(() => {
+    if (candles || failedTimeframe === timeframe || alert.symbol === 'WEBPUSH') return
+    let cancelled = false
+    const fetchChart = /^(STOCK|ITICK):/.test(alert.symbol) ? fetchCandles : fetchDeltaCandles
+    fetchChart(alert.symbol, timeframe, 160).then(result => {
+      if (cancelled) return
+      if (result?.length >= 2) {
+        setLoadedCharts(previous => ({ ...previous, [timeframe]: result.slice(-28) }))
+      } else {
+        setFailedTimeframe(timeframe)
+      }
+    }).catch(() => {
+      if (!cancelled) setFailedTimeframe(timeframe)
+    })
+    return () => { cancelled = true }
+  }, [alert.symbol, timeframe, candles, failedTimeframe])
+
+  if (alert.symbol === 'WEBPUSH' && !candles) return null
+
+  return (
+    <div style={{marginBottom:12}}>
+      <div style={{fontSize:9, fontFamily:'var(--mono)', color:'var(--text3)', letterSpacing:'.1em', marginBottom:6}}>
+        CANDLE CHART · {timeframe === '1d' ? 'D' : timeframe}
+      </div>
+      {supportsMultiTimeframe && (
+        <div role="group" aria-label="Chart timeframe" style={{display:'flex', flexWrap:'wrap', gap:6, marginBottom:8}}>
+          {RESULT_CHART_TIMEFRAMES.filter(tf => tf !== '30m' || signalTimeframe === tf).map(tf => (
+            <button key={tf} type="button" className="btn-small" aria-pressed={timeframe === tf}
+              style={timeframe === tf ? {color:'var(--lime)', borderColor:'var(--lime-border)', background:'var(--lime-dim)'} : undefined}
+              onClick={() => { setFailedTimeframe(null); setTimeframe(tf) }}>
+              {tf === '1d' ? 'D' : tf}
+            </button>
+          ))}
+        </div>
+      )}
+      {candles ? <MiniCandleChart candles={candles} timeframe={timeframe}/> : (
+        <div role="status" style={{padding:12, color:'var(--text2)', fontSize:12}}>
+          {failedTimeframe === timeframe ? (
+            <>Chart data unavailable. <button type="button" className="btn-small" onClick={() => setFailedTimeframe(null)}>Retry</button></>
+          ) : 'Loading candles…'}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function DetailSheet({ alert: a, onClose }) {
   useEffect(() => {
     if (!a) return
@@ -475,13 +536,7 @@ function DetailSheet({ alert: a, onClose }) {
             }}>{isBull?'BULL':'BEAR'}</span>
           </div>
 
-          {/* Candle chart */}
-          {d.run && d.run.length >= 2 && (
-            <div style={{marginBottom:12}}>
-              <div style={{fontSize:9, fontFamily:'var(--mono)', color:'var(--text3)', letterSpacing:'.1em', marginBottom:6}}>CANDLE CHART</div>
-              <MiniCandleChart candles={d.run} timeframe={d.chartTimeframe || a.timeframe}/>
-            </div>
-          )}
+          <ResultChart key={`${a.symbol}:${a.timeframe}:${a.id ?? a.time}`} alert={a}/>
 
           {/* Stat grid */}
           <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginBottom:12}}>
@@ -581,12 +636,6 @@ export default function DeltaScannerTab({
     const alert = existing || {symbol,timeframe:tfProp,side,scannerName,time:number('time')||Date.now(),scannerIcon:side==='bull'?'🟢':'🔴',dailyChangePct:number('dailyChangePct'),hourlyChangePct:number('hourlyChangePct'),details:{}}
     setSelected(alert)
     window.history.replaceState(window.history.state,'',window.location.pathname)
-    if (!alert.details?.run && symbol!=='WEBPUSH') {
-      const chartTimeframe = ['1m','3m','5m'].includes(tfProp)?'5m':tfProp
-      fetchDeltaCandles(symbol,chartTimeframe,520).then(candles=>{
-        if(candles?.length>=2) setSelected(prev=>prev===alert?{...prev,details:{...prev.details,run:candles.slice(-28),chartTimeframe}}:prev)
-      }).catch(()=>{})
-    }
   }, [isActive,tfProp])
   const [noPatWarn,   setNoPatWarn]   = useState(false)
   const shownMissingPatternModalRef = useRef(false)
