@@ -628,7 +628,16 @@ input,select,textarea{font-family:var(--mono);font-size:14px;color:var(--text)}
 
 /* Desktop dashboard polish — intentionally isolated from tablet/mobile. */
 @media (min-width: 1024px) {
-  .app-shell-v2 { --font: 'Space Grotesk', system-ui, sans-serif; }
+  .app-shell-v2 {
+    --font: 'Space Grotesk', system-ui, sans-serif;
+    --app-max-width: 1000px;
+    max-width: var(--app-max-width);
+    margin-inline: auto;
+  }
+  .app-bottom-sheet {
+    max-width: var(--app-max-width);
+    margin-inline: auto;
+  }
   .topbar-v2 {
     height: 70px;
     padding-inline: clamp(24px, 3vw, 52px);
@@ -638,7 +647,7 @@ input,select,textarea{font-family:var(--mono);font-size:14px;color:var(--text)}
   }
   .content-scroll-v2 {
     width: 100%;
-    max-width: 1440px;
+    max-width: none;
     padding: 28px clamp(28px, 3.5vw, 56px) 42px;
     margin-inline: auto;
     scrollbar-gutter: stable;
@@ -653,7 +662,7 @@ input,select,textarea{font-family:var(--mono);font-size:14px;color:var(--text)}
   }
   .bottom-tab {
     flex: 0 1 148px;
-    min-width: 86px;
+    min-width: 64px;
     max-width: 160px;
     padding: 7px 12px;
     border-radius: 9px;
@@ -727,9 +736,6 @@ input,select,textarea{font-family:var(--mono);font-size:14px;color:var(--text)}
   .price-row, .pr-header { font-variant-numeric: tabular-nums; }
   .empty-state { padding-block: 30px; line-height: 1.6; }
   .bottom-nav-v2 { backdrop-filter: blur(14px); }
-}
-@media (min-width: 1440px) {
-  .content-scroll-v2 { max-width: 1560px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .section-card, .scanner-def-card, .alert-card, .bottom-tab { transition: none !important; }
