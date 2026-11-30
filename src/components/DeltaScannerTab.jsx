@@ -591,7 +591,7 @@ function DetailSheet({ alert: a, onClose }) {
 export default function DeltaScannerTab({
   settings, update, saveNowWithPatch, isActive, scanReady = true,
   onGoToPatterns, onAlertCount, timeframe: tfProp,
-  triggerAutoScan,
+  triggerAutoScan, backHandlers,
 }) {
   // Per-tab settings keys
   const tfKey       = k => `delta_${k}_${tfProp}`
@@ -660,6 +660,19 @@ export default function DeltaScannerTab({
   const [customListName, setCustomListName] = useState(settings.activeCustomListName || 'My Custom List')
   const [listNameError, setListNameError] = useState('')
   const [deleteListName, setDeleteListName] = useState(null)
+  useEffect(() => {
+    if (!backHandlers || !(selected || noPatWarn || (scanMode === 'custom' && showCustomPicker))) return
+    const handlers = backHandlers.current
+    handlers[tfProp] = () => {
+      setSelected(null)
+      setNoPatWarn(false)
+      setShowCustomPicker(false)
+      setShowPasteAssets(false)
+      setDeleteListName(null)
+      return true
+    }
+    return () => { delete handlers[tfProp] }
+  }, [backHandlers, tfProp, selected, noPatWarn, scanMode, showCustomPicker])
   const savedCustomLists = Array.isArray(settings.namedCustomLists) ? settings.namedCustomLists : []
   const saveNamedList = () => {
     const name = customListName.trim()
