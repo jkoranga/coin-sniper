@@ -495,7 +495,7 @@ function PatternsModal({ open, onClose, settings, update, onGoToBuilder }) {
         position:'fixed', inset:0, zIndex:499,
         background:'rgba(0,0,0,0.65)', backdropFilter:'blur(4px)',
       }}/>
-      <div style={{
+      <div className="app-bottom-sheet" style={{
         position:'fixed', bottom:0, left:0, right:0, zIndex:500,
         background:'var(--bg1)', borderRadius:'22px 22px 0 0',
         border:'1px solid var(--border2)', maxHeight:'82vh',
