@@ -1467,6 +1467,13 @@ export default function DeltaScannerTab({
         </div>
       </div>
 
+      <details className="scanner-controls">
+        <summary className="scanner-controls-summary">
+          <span className="scanner-controls-chevron" aria-hidden="true">⌄</span>
+          <span>Filters &amp; View</span>
+          <span className="scanner-controls-arrow" aria-hidden="true">↓</span>
+        </summary>
+        <div className="scanner-controls-body">
       {/* ── Scan mode pills ── */}
       <div style={{
         display:'flex', gap:4, flexWrap:'nowrap', marginBottom:10,
@@ -1746,19 +1753,6 @@ export default function DeltaScannerTab({
         </div>
       )}
 
-      {/* ── Dedup (hidden inline — default 3m, accessible via settings) ── */}
-
-      {errors.length > 0 && (
-        <div style={{
-          marginBottom:8, padding:'6px 10px', borderRadius:8, fontSize:10,
-          fontFamily:'var(--mono)', color:RD, background:'var(--red-dim)',
-          border:'1px solid var(--red2)', display:'flex', justifyContent:'space-between',
-        }}>
-          <span>⚠ {errors.slice(0,2).map(e => typeof e === 'string' ? e : `${e.symbol}: ${e.reason}`).join(' · ')}{errors.length>2?` +${errors.length-2} more`:''}</span>
-          <span onClick={() => setErrors([])} style={{cursor:'pointer', textDecoration:'underline', flexShrink:0, marginLeft:8}}>dismiss</span>
-        </div>
-      )}
-
       {/* Pattern selection chips — shown when >1 distinct pattern in results */}
       {(() => {
         const names = [...new Set(alerts.map(a => a.scannerName))].sort()
@@ -1805,7 +1799,7 @@ export default function DeltaScannerTab({
         )
       })()}
 
-      {/* ── Sort / Filter bar — always visible above results ── */}
+      {/* ── Sort / Filter bar ── */}
       <div style={{
         display:'flex', alignItems:'center', gap:4, overflowX:'auto', flexWrap:'nowrap',
         marginBottom:8, paddingBottom:2,
@@ -1865,6 +1859,21 @@ export default function DeltaScannerTab({
           ))}
         </div>
       </div>
+        </div>
+      </details>
+
+      {/* ── Dedup (hidden inline — default 3m, accessible via settings) ── */}
+
+      {errors.length > 0 && (
+        <div style={{
+          marginBottom:8, padding:'6px 10px', borderRadius:8, fontSize:10,
+          fontFamily:'var(--mono)', color:RD, background:'var(--red-dim)',
+          border:'1px solid var(--red2)', display:'flex', justifyContent:'space-between',
+        }}>
+          <span>⚠ {errors.slice(0,2).map(e => typeof e === 'string' ? e : `${e.symbol}: ${e.reason}`).join(' · ')}{errors.length>2?` +${errors.length-2} more`:''}</span>
+          <span onClick={() => setErrors([])} style={{cursor:'pointer', textDecoration:'underline', flexShrink:0, marginLeft:8}}>dismiss</span>
+        </div>
+      )}
 
       {/* ── Results header — only render after first scan ── */}
       {(alerts.length > 0 || lastScan) && (
