@@ -5,7 +5,20 @@ const WORKER_URL = (import.meta.env.VITE_SCANNER_WORKER_URL || '').replace(/\/$/
 
 const DELTA_TFS = ['1m','3m','5m','15m','30m','1h','4h','1d']
 
-export async function syncBackgroundScanner(firebaseUser, settings) {
+const pendingSyncs = new Map()
+
+export function syncBackgroundScanner(firebaseUser, settings) {
+  const uid = firebaseUser?.uid
+  if (!uid) return Promise.resolve(false)
+  const prior = pendingSyncs.get(uid) ?? Promise.resolve()
+  const next = prior.then(() => sendBackgroundSettings(firebaseUser, settings))
+  pendingSyncs.set(uid, next)
+  return next.finally(() => {
+    if (pendingSyncs.get(uid) === next) pendingSyncs.delete(uid)
+  })
+}
+
+async function sendBackgroundSettings(firebaseUser, settings) {
   if (!firebaseUser || !WORKER_URL) {
     if (!WORKER_URL) console.warn('[CoinSniper] Background scanner URL is not configured for this build.')
     return false
@@ -50,6 +63,7 @@ export async function syncBackgroundScanner(firebaseUser, settings) {
 
     const response = await fetch(`${WORKER_URL}/sync`, {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,

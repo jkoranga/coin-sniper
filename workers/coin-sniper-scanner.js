@@ -98,6 +98,10 @@ function activePatternsFor(config, tf) {
     (!(mode === "bull" || mode === "bear") || pattern.side === mode)
   );
 }
+function allowsPatternAlert(config, alert, patternId = alert.scannerId) {
+  return config?.enabled === true && !!patternId &&
+    activePatternsFor(config, alert.timeframe).some(pattern => pattern.id === patternId && pattern.side === alert.side);
+}
 function symbolListFor(config, mode, allSymbols) {
   if (mode === "custom") {
     const bySymbol = new Map(allSymbols.map(s => [s.symbol, s]));
@@ -208,8 +212,7 @@ async function enqueuePendingChannel(env, config, alert, dedupKey, cooldownMs, c
   await env.SCANNER_KV.put(key, JSON.stringify(item), { expirationTtl: 172800 });
 }
 
-async function processPendingAlerts(env, configs) {
-  const byUid = new Map(configs.map(config => [config.uid, config]));
+async function processPendingAlerts(env) {
   const page = await env.SCANNER_KV.list({ prefix: "pending-alert:", limit: 100 });
   let deliveredCount = 0;
   for (const entry of page.keys) {
@@ -223,7 +226,9 @@ async function processPendingAlerts(env, configs) {
     }
     if (Number(item.nextAttemptAt || 0) > now) continue;
     const config = JSON.parse(await env.SCANNER_KV.get("cfg:" + item.uid) || "null");
-    if (!config) {
+    // Older queued alerts stored the pattern ID only in the dedup key.
+    const patternId = item.alert?.scannerId ?? item.dedupKey?.split(":").slice(4, -1).join(":");
+    if (!item.alert || !allowsPatternAlert(config, item.alert, patternId)) {
       await env.SCANNER_KV.delete(entry.name);
       continue;
     }
@@ -501,7 +506,7 @@ async function scanCron(env) {
     if (candles?.length >= 10) candleMap.set(task.key, candles);
   }));
 
-  let alertsSent = await processPendingAlerts(env, configs);
+  let alertsSent = await processPendingAlerts(env);
   const sentThisRun = new Set();
   for (const task of selected) {
     const candles = candleMap.get(task.key);
@@ -555,6 +560,7 @@ async function scanCron(env) {
           timeframe: task.timeframe,
           side: pattern.side,
           scannerName: pattern.name,
+          scannerId: pattern.id,
           dailyChangePct: Number.isFinite(Number(task.ticker?.dailyChangePct))
             ? Number(task.ticker.dailyChangePct) : null,
           hourlyChangePct,
@@ -565,7 +571,7 @@ async function scanCron(env) {
           if (!expiry || Date.now() >= expiry) {
             try {
               const latest = await env.SCANNER_KV.get("cfg:" + config.uid, "json");
-              if (!latest?.telegram) continue;
+              if (!latest?.telegram || !allowsPatternAlert(latest, alert)) continue;
               const telegram = await decryptTelegram(latest.telegram, env);
               await sendTelegram(telegram.token, telegram.chatId, buildTelegramMsg(alert));
               await env.SCANNER_KV.put(dedupKey, String(Date.now() + cooldownMs), {
@@ -585,7 +591,7 @@ async function scanCron(env) {
           if (!pushExpiry || Date.now() >= pushExpiry) {
             try {
               const latest = await env.SCANNER_KV.get("cfg:" + config.uid, "json");
-              if (!latest?.pushToken) continue;
+              if (!latest?.pushToken || !allowsPatternAlert(latest, alert)) continue;
               const token = await decryptPushToken(latest.pushToken, env);
               const account = getFirebaseServiceAccount(env);
               await sendWebPush(account.project_id || "signal-engines", token, alert, env);

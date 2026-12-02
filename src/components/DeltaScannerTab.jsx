@@ -828,7 +828,18 @@ export default function DeltaScannerTab({
   const patternRefreshPendingRef = useRef(false)
   const previousPatternsRef = useRef(settings.customPatterns)
   const settingsRef = useRef(settings)
-  useEffect(() => { settingsRef.current = settings }, [settings])
+  settingsRef.current = settings
+
+  function canPublishPattern(patternId, side, tf) {
+    const config = settingsRef.current
+    const mode = config[`delta_scanMode_${tf}`] ?? 'all'
+    return (mode !== 'bull' && mode !== 'bear' || mode === side) &&
+      (config.customPatterns || []).some(pattern =>
+        pattern.id === patternId && pattern.enabled && pattern.side === side &&
+        pattern.tfs?.includes(tf) &&
+        pattern.conditions?.some(condition => condition.enabled && validateConditionConfig(condition).valid && !condition.mirrorReviewReason)
+      )
+  }
   useEffect(() => { saveDeltaResults(timeframe, alerts) }, [timeframe, alerts])
 
   // Clear results across all mounted timeframe tabs without stopping scanners.
@@ -1127,6 +1138,7 @@ export default function DeltaScannerTab({
 
           for (const sc of activePatterns) {
             if (abortRef.current.signal.aborted) break
+            if (!canPublishPattern(sc.id, sc.side, timeframe)) continue
             if (sc.conditions.some(cond=>cond.htfTf && !htfMap[cond.htfTf])) { missingHtf++; continue }
             const result = sc.logic(candles, htfMap)
             if (!result) continue
@@ -1156,6 +1168,7 @@ export default function DeltaScannerTab({
             } catch {}
 
             if (abortRef.current.signal.aborted) break
+            if (!canPublishPattern(sc.id, sc.side, timeframe)) continue
             matched++
             const now = Date.now()
             const a = {
@@ -1184,7 +1197,7 @@ export default function DeltaScannerTab({
             const notifyCfg = settingsRef.current
             if ((notifyCfg.webPushOn || (notifyCfg.tgOn && notifyCfg.tgToken && notifyCfg.tgChatId)) && !isDupe(sym, sc.id, sc.side)) {
               newAlerts.push(a)
-              if (notifyCfg.webPushOn) showLocalScannerNotification(a, () => settingsRef.current.webPushOn).catch(error => console.warn('[CoinSniper] Local notification failed:', error.message))
+              if (notifyCfg.webPushOn) showLocalScannerNotification(a, () => settingsRef.current.webPushOn && canPublishPattern(a.scannerId, a.side, a.timeframe)).catch(error => console.warn('[CoinSniper] Local notification failed:', error.message))
             }
             historyAddAlerts([a])
           }
@@ -1216,7 +1229,7 @@ export default function DeltaScannerTab({
     // Telegram notifications
     const tgCfg = settingsRef.current
     if (newAlerts.length > 0 && tgCfg.tgOn && tgCfg.tgToken && tgCfg.tgChatId) {
-      for (const a of newAlerts.slice(0, 5)) {
+      for (const a of newAlerts.filter(a => canPublishPattern(a.scannerId, a.side, a.timeframe)).slice(0, 5)) {
         sendTelegram(tgCfg.tgToken, tgCfg.tgChatId, buildTelegramMsg(a)).catch(() => {})
       }
     }

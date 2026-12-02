@@ -141,13 +141,19 @@ export function useSettings(firebaseUser) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)) } catch {}
   }, [settings])
 
+  const lastBackgroundPatterns = useRef(null)
+
   // Keep the Cloudflare background scanner aligned with the app's saved settings.
   // Telegram credentials are sent over HTTPS and encrypted inside the Worker before KV storage.
   useEffect(() => {
     if (!firebaseUser || !cloudSynced) return
-    const timer = setTimeout(() => {
+    const patternsChanged = lastBackgroundPatterns.current !== settings.customPatterns
+    lastBackgroundPatterns.current = settings.customPatterns
+    if (patternsChanged) {
       syncBackgroundScanner(firebaseUser, settings)
-    }, 1200)
+      return
+    }
+    const timer = setTimeout(() => syncBackgroundScanner(firebaseUser, settings), 1200)
     return () => clearTimeout(timer)
   }, [firebaseUser, cloudSynced, settings])
 
