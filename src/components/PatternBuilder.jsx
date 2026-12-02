@@ -185,7 +185,13 @@ function Lbl({ children }) {
   return <div style={{ fontSize: 9, fontFamily: 'var(--mono)', fontWeight: 700, color: 'var(--text3)', letterSpacing: '.07em', marginBottom: 5 }}>{children}</div>
 }
 
-function FSelect({ value, offset, onField, onOffset, color, hideOffset }) {
+const WICK_LIMIT_OPTIONS = [
+  { id: 'greenWickLimits', label: 'Green Wick Limits' },
+  { id: 'redWickLimits', label: 'Red Wick Limits' },
+]
+const LEGACY_WICK_FIELDS = new Set(['greenLowerWickPct', 'greenUpperWickPct', 'redLowerWickPct', 'redUpperWickPct'])
+
+function FSelect({ value, offset, onField, onOffset, color, hideOffset, showWickLimits }) {
   return (
     <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
       <select value={value} onChange={e => onField(e.target.value)} style={{
@@ -195,9 +201,15 @@ function FSelect({ value, offset, onField, onOffset, color, hideOffset }) {
       }}>
         {Object.entries(FIELD_GROUPS).map(([grp, fs]) => (
           <optgroup key={grp} label={grp}>
-            {fs.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
+            {fs.filter(f => !LEGACY_WICK_FIELDS.has(f.id)).map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
+            {grp === 'Calc' && showWickLimits && WICK_LIMIT_OPTIONS.map(f => (
+              <option key={f.id} value={f.id}>{f.label}</option>
+            ))}
           </optgroup>
         ))}
+        {LEGACY_WICK_FIELDS.has(value) && (
+          <option value={value} hidden>{FIELDS.find(f => f.id === value)?.label} (saved)</option>
+        )}
       </select>
       {!hideOffset && (
         <select value={offset ?? 0} onChange={e => onOffset(parseInt(e.target.value))} style={{
@@ -309,7 +321,23 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
     if (k !== 'enabled' && cond.mirrorReviewReason) delete next.mirrorReviewReason
     onChange(next)
   }
-  const wickLimits = cond.rhsMode === 'greenWickLimits'
+  const wickLimits = WICK_LIMIT_OPTIONS.some(option => option.id === cond.rhsMode)
+  const redWicks = cond.rhsMode === 'redWickLimits'
+  const mainWick = redWicks ? 'Upper wick' : 'Lower wick'
+  const otherWick = redWicks ? 'Lower wick' : 'Upper wick'
+  function selectLeftField(field) {
+    const next = { ...cond }
+    delete next.mirrorReviewReason
+    if (WICK_LIMIT_OPTIONS.some(option => option.id === field)) {
+      onChange({
+        ...next, lhsField: field === 'redWickLimits' ? 'redUpperWickPct' : 'greenLowerWickPct',
+        op: '<', rhsNum: wickLimits ? cond.rhsNum : 5, rhsMode: field,
+        histCompare: false, rangeCheck: true, rangeMode: 'any', rangeFrom: 0, rangeTo: -1,
+      })
+    } else if (wickLimits) {
+      onChange({ ...next, lhsField: field, rhsMode: 'number', rhsNum: 0 })
+    } else s('lhsField', field)
+  }
   const isHistCross = cond.histCompare && ['crossUp','crossDown'].includes(cond.op)
   const histStart = cond.histPreviousFrom ?? 3, histEnd = cond.histPreviousTo ?? 20
   const histMid = histStart + Math.ceil((histEnd-histStart+1)/2)-1
@@ -462,29 +490,23 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
             </div>
           </div>
 
-          {(wickLimits || cond.lhsField === 'greenLowerWickPct') && (
-            <Pill active={wickLimits} color={color} onClick={() => onChange({
-              ...cond, lhsField: 'greenLowerWickPct', op: '<', rhsNum: 5,
-              rhsMode: wickLimits ? 'number' : 'greenWickLimits',
-              histCompare: false, rangeCheck: true, rangeMode: 'any', rangeFrom: 0, rangeTo: -1,
-            })}>Green Wick Limits</Pill>
-          )}
-
           {wickLimits ? (
             <div style={{ display: 'grid', gap: 8 }}>
-              <Lbl>GREEN CANDLE 0 OR −1</Lbl>
+              <Lbl>LEFT — candle field</Lbl>
+              <FSelect value={cond.rhsMode} onField={selectLeftField} color={color} hideOffset showWickLimits />
+              <Lbl>{redWicks ? 'RED' : 'GREEN'} CANDLE 0 OR −1</Lbl>
               <label>
-                <span>Lower wick above 0% and below (% of Open)</span>
+                <span>{mainWick} above 0% and below (% of Open)</span>
                 <NInput value={cond.rhsNum ?? 5} onChange={v => s('rhsNum', v)} suffix="%" />
               </label>
               <label>
                 <input type="checkbox" checked={cond.upperWickLimit != null}
                   onChange={e => s('upperWickLimit', e.target.checked ? 2 : null)} />
-                {' Limit upper wick on the same candle'}
+                {' Limit '}{otherWick.toLowerCase()}{' on the same candle'}
               </label>
               {cond.upperWickLimit != null && (
                 <label>
-                  <span>Upper wick below (% of Close)</span>
+                  <span>{otherWick} below (% of Close)</span>
                   <NInput value={cond.upperWickLimit} onChange={v => s('upperWickLimit', v)} suffix="%" />
                 </label>
               )}
@@ -637,7 +659,7 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
             <Lbl>{cond.histCompare ? '2 · RECENT INDICATOR' : 'LEFT — candle field'}</Lbl>
             <FSelect
               value={cond.lhsField} offset={(cond.rangeCheck || cond.histCompare) ? 0 : cond.lhsOffset}
-              onField={v => s('lhsField', v)} onOffset={(cond.rangeCheck || cond.histCompare) ? null : v => s('lhsOffset', v)}
+              onField={selectLeftField} showWickLimits onOffset={(cond.rangeCheck || cond.histCompare) ? null : v => s('lhsOffset', v)}
               color={color} hideOffset={!!(cond.rangeCheck || cond.histCompare)}
             />
           </div>

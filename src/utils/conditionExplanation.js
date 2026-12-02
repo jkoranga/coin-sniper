@@ -42,11 +42,13 @@ export function explainCondition(cond) {
   const left = fieldName(cond.lhsField)
   const right = fieldName(cond.rhsField || (hist ? cond.lhsField : ''))
   const mode = cond.rhsMode ?? (hist ? 'field' : 'number')
-  if (mode === 'greenWickLimits') {
-    const upper = cond.upperWickLimit == null ? '' : ` and upper wick below ${cond.upperWickLimit}% of Close`
+  if (['greenWickLimits', 'redWickLimits'].includes(mode)) {
+    const red = mode === 'redWickLimits'
+    const main = red ? 'upper wick' : 'lower wick'
+    const other = cond.upperWickLimit == null ? '' : ` and ${red ? 'lower wick' : 'upper wick'} below ${cond.upperWickLimit}% of Close`
     return {
-      summary: `Either candle 0 or −1 must be green and have a lower wick above 0% and below ${cond.rhsNum ?? 5}% of Open${upper}.`,
-      steps: [{ label: 'Wick size', text: 'Divide the lower wick by Open and the upper wick by Close, then multiply by 100. Both limits apply to the same candle.' }],
+      summary: `Either candle 0 or −1 must be ${red ? 'red' : 'green'} and have a ${main} above 0% and below ${cond.rhsNum ?? 5}% of Open${other}.`,
+      steps: [{ label: 'Wick size', text: 'Both limits apply to the same candle.' }],
       note: 'Candle 0 is still forming.',
     }
   }

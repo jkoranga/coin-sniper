@@ -68,12 +68,13 @@ export function validateConditionConfig(cond) {
 
   const validNumber = value => value !== null && value !== undefined &&
     String(value).trim() !== '' && Number.isFinite(Number(value))
-  if (cond.rhsMode === 'greenWickLimits') {
+  if (['greenWickLimits', 'redWickLimits'].includes(cond.rhsMode)) {
     const validLimit = value => validNumber(value) && Number(value) > 0
-    if (cond.lhsField !== 'greenLowerWickPct') return invalid('Choose the green lower wick field.')
-    if (!validLimit(cond.rhsNum ?? 5)) return invalid('Enter a lower wick limit greater than zero.')
+    const mainField = cond.rhsMode === 'redWickLimits' ? 'redUpperWickPct' : 'greenLowerWickPct'
+    if (cond.lhsField !== mainField) return invalid('Choose a matching wick condition.')
+    if (!validLimit(cond.rhsNum ?? 5)) return invalid('Enter a main wick limit greater than zero.')
     if (cond.upperWickLimit != null && !validLimit(cond.upperWickLimit)) {
-      return invalid('Enter an upper wick limit greater than zero.')
+      return invalid('Enter an optional wick limit greater than zero.')
     }
   }
   const validIndex = (value, min, max) => validNumber(value) &&
@@ -122,13 +123,13 @@ export function validateConditionConfig(cond) {
   }
 
   const mode = cond.rhsMode ?? (cond.histCompare ? 'field' : null)
-  if (!['number', 'field', 'mult', 'pct', 'pctdiff', 'slope', 'greenWickLimits'].includes(mode)) {
+  if (!['number', 'field', 'mult', 'pct', 'pctdiff', 'slope', 'greenWickLimits', 'redWickLimits'].includes(mode)) {
     return invalid('Choose a Compare With mode (Value, Field, Multiplier, Percent, Diff or Slope).')
   }
   if (['crossUp', 'crossDown'].includes(cond.op) && mode !== 'field') {
     return invalid('Cross Up / Down requires the Field comparison mode.')
   }
-  if (!['number', 'slope', 'greenWickLimits'].includes(mode)) {
+  if (!['number', 'slope', 'greenWickLimits', 'redWickLimits'].includes(mode)) {
     const field = cond.histCompare ? (cond.rhsField || cond.lhsField) : cond.rhsField
     if (!field || !FIELD_MAP[field]) return invalid('Choose a valid historical / right indicator.')
     if (!cond.histCompare && !cond.rangeCheck && !validIndex(cond.rhsOffset ?? 0, -1000, 0)) {
@@ -193,9 +194,11 @@ const OP_SYM = { '=': '==', '≠': '!=' }
 export function condFormula(c) {
   // HTF prefix — shown when condition runs on a higher timeframe
   const htfPfx = c.htfTf ? `[${c.htfTf.toUpperCase()}] ` : ''
-  if (c.rhsMode === 'greenWickLimits') {
-    const upper = c.upperWickLimit == null ? '' : ` AND Upper wick < ${c.upperWickLimit}% of Close`
-    return `${htfPfx}ANY[0→-1] Green · 0% < Lower wick < ${c.rhsNum ?? 5}% of Open${upper}`
+  if (['greenWickLimits', 'redWickLimits'].includes(c.rhsMode)) {
+    const red = c.rhsMode === 'redWickLimits'
+    const main = red ? 'Upper wick' : 'Lower wick'
+    const other = c.upperWickLimit == null ? '' : ` AND ${red ? 'Lower wick' : 'Upper wick'} < ${c.upperWickLimit}% of Close`
+    return `${htfPfx}ANY[0→-1] ${red ? 'Red' : 'Green'} · 0% < ${main} < ${c.rhsNum ?? 5}% of Open${other}`
   }
 
 
@@ -352,14 +355,17 @@ export function compilePattern(pattern, _htfCandlesMap) {
       if (!accessors) return null
       const { arr, L, getC: gC, getVal: gV } = accessors
 
-      if (cond.rhsMode === 'greenWickLimits') {
+      if (['greenWickLimits', 'redWickLimits'].includes(cond.rhsMode)) {
+        const red = cond.rhsMode === 'redWickLimits'
         return [gC(0), gC(-1)].some(candle => {
-          if (!candle || !(candle.open > 0 && candle.close > candle.open)) return false
-          const lower = (candle.open - candle.low) / candle.open * 100
-          if (!(lower > 0 && lower < Number(cond.rhsNum ?? 5))) return false
+          if (!candle) return false
+          const { open, close, high, low } = candle
+          if (!(open > 0 && close > 0 && (red ? close < open : close > open))) return false
+          const main = (red ? high - open : open - low) / open * 100
+          if (!(main > 0 && main < Number(cond.rhsNum ?? 5))) return false
           if (cond.upperWickLimit == null) return true
-          const upper = (candle.high - candle.close) / candle.close * 100
-          return upper >= 0 && upper < Number(cond.upperWickLimit)
+          const other = (red ? close - low : high - close) / close * 100
+          return other >= 0 && other < Number(cond.upperWickLimit)
         })
       }
 
