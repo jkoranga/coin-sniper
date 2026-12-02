@@ -1,3 +1,4 @@
+import { attachRSI } from './rsi.js'
 // ─── Binance API ──────────────────────────────────────────────────────────────
 const BASES = [
   'https://api.binance.com',
@@ -67,28 +68,8 @@ export async function fetchCandles(symbol, interval = '15m', limit = 60, ticker 
 }
 
 // ─── RSI computation ──────────────────────────────────────────────────────────
-// Computes RSI(14) and attaches .rsi to each candle in-place
-export function attachRSI(candles, period = 14) {
-  if (!candles || candles.length < period + 1) return
-  let gains = 0, losses = 0
-  for (let i = 1; i <= period; i++) {
-    const diff = candles[i].close - candles[i - 1].close
-    if (diff >= 0) gains += diff; else losses -= diff
-  }
-  let avgGain = gains / period
-  let avgLoss = losses / period
-  for (let i = 0; i < candles.length; i++) {
-    if (i < period) { candles[i].rsi = null; continue }
-    if (i === period) {
-      candles[i].rsi = candles[i].rsi14 = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss)
-    } else {
-      const diff = candles[i].close - candles[i - 1].close
-      avgGain = (avgGain * (period - 1) + (diff > 0 ? diff : 0)) / period
-      avgLoss = (avgLoss * (period - 1) + (diff < 0 ? -diff : 0)) / period
-      candles[i].rsi = candles[i].rsi14 = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss)
-    }
-  }
-}
+export { attachRSI }
+
 
 // ─── EMA computation ──────────────────────────────────────────────────────────
 // Computes EMA(period) using close prices and attaches .ema10 to each candle in-place
