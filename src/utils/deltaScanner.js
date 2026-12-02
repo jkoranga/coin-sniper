@@ -1,5 +1,8 @@
-import { bybitCandle } from './liveCandles.js'
-import { attachRSI } from './rsi.js'
+import { attachRSI, updateRSI } from './rsi.js'
+
+export const bybitCandle = Symbol('Bybit REST candle')
+const dmiState = Symbol('Wilder DMI state')
+const emaPeriods = [5,9,10,15,16,20,25,27,30,40,45,50,60,75,80,100,120,135,150,200,300,600]
 // ─── Coins Sniper — Delta India Perpetuals via Bybit feed ─────────────────────
 // Delta India's API blocks ALL external IPs (Cloudflare WAF allowlist).
 // Bybit carries the same USDT perpetuals at near-identical prices.
@@ -183,13 +186,58 @@ function uniqueCandles(rows) { return [...new Map(rows.map(c=>[c.time,c])).value
 
 // ─── Indicators ───────────────────────────────────────────────────────────────
 export function attachIndicators(candles, ticker = null) {
-  const periods = [5,9,10,15,16,20,25,27,30,40,45,50,60,75,80,100,120,135,150,200,300,600]
-  for (const p of periods) attachEMAn(candles, p, `ema${p}`)
+  for (const p of emaPeriods) attachEMAn(candles, p, `ema${p}`)
   attachRSI(candles, 14)
   attachDMI(candles, 14)
   const change24h = Number(ticker?.dailyChangePct ?? ticker?.priceChangePercent)
   if (Number.isFinite(change24h)) for (const candle of candles) candle.change24h = change24h
   return candles
+}
+
+// Reuse the closed candle's indicator state, including history outside the cache slice.
+export function updateLiveIndicators(candle, previous) {
+  if (!previous) return false
+  if (candle.rsi != null && !updateRSI(candle, previous)) return false
+
+  for (const period of emaPeriods) {
+    const key = `ema${period}`
+    if (candle[key] == null) continue
+    if (previous[key] == null) return false // The changed candle is the EMA seed.
+    const weight = 2 / (period + 1)
+    candle[key] = candle.close * weight + previous[key] * (1 - weight)
+  }
+
+  if (candle.diPlus != null) {
+    const state = previous[dmiState]
+    if (!state || (candle.adx != null && previous.adx == null)) return false
+    const { period } = state
+    const { plus, minus, tr } = directionalMovement(candle, previous)
+    const smPlus = state.plus - state.plus / period + plus
+    const smMinus = state.minus - state.minus / period + minus
+    const smTr = state.tr - state.tr / period + tr
+    candle.diPlus = smTr > 0 ? smPlus / smTr * 100 : 0
+    candle.diMinus = smTr > 0 ? smMinus / smTr * 100 : 0
+    if (previous.adx != null) {
+      candle.adx = (previous.adx * (period - 1) + directionalIndex(candle)) / period
+    }
+    candle[dmiState] = { plus: smPlus, minus: smMinus, tr: smTr, period }
+  }
+  return true
+}
+
+function directionalMovement(candle, previous) {
+  const up = candle.high - previous.high
+  const down = previous.low - candle.low
+  return {
+    plus: up > down && up > 0 ? up : 0,
+    minus: down > up && down > 0 ? down : 0,
+    tr: Math.max(candle.high - candle.low, Math.abs(candle.high - previous.close), Math.abs(candle.low - previous.close)),
+  }
+}
+
+function directionalIndex(candle) {
+  const sum = candle.diPlus + candle.diMinus
+  return sum > 0 ? Math.abs(candle.diPlus - candle.diMinus) / sum * 100 : 0
 }
 
 function attachEMAn(candles, period, key) {
@@ -215,11 +263,10 @@ function attachDMI(candles, period = 14) {
   const dmMinus = new Array(candles.length).fill(0)
   const trArr   = new Array(candles.length).fill(0)
   for (let i = 1; i < candles.length; i++) {
-    const c = candles[i], p = candles[i - 1]
-    const up = c.high - p.high, dn = p.low - c.low
-    dmPlus[i]  = (up > dn && up > 0) ? up : 0
-    dmMinus[i] = (dn > up && dn > 0) ? dn : 0
-    trArr[i]   = Math.max(c.high - c.low, Math.abs(c.high - p.close), Math.abs(c.low - p.close))
+    const { plus, minus, tr } = directionalMovement(candles[i], candles[i - 1])
+    dmPlus[i] = plus
+    dmMinus[i] = minus
+    trArr[i] = tr
   }
   let smDmPlus  = dmPlus.slice(1, period + 1).reduce((s, v) => s + v, 0)
   let smDmMinus = dmMinus.slice(1, period + 1).reduce((s, v) => s + v, 0)
@@ -227,25 +274,20 @@ function attachDMI(candles, period = 14) {
   for (let i = 0; i <= period; i++) {
     candles[i].diPlus = null; candles[i].diMinus = null; candles[i].adx = null
   }
-  const diPlusArr  = new Array(candles.length).fill(null)
-  const diMinusArr = new Array(candles.length).fill(null)
   candles[period].diPlus  = smTr > 0 ? (smDmPlus  / smTr) * 100 : 0
   candles[period].diMinus = smTr > 0 ? (smDmMinus / smTr) * 100 : 0
-  diPlusArr[period]  = candles[period].diPlus
-  diMinusArr[period] = candles[period].diMinus
+  candles[period][dmiState] = { plus: smDmPlus, minus: smDmMinus, tr: smTr, period }
   for (let i = period + 1; i < candles.length; i++) {
     smDmPlus  = smDmPlus  - smDmPlus  / period + dmPlus[i]
     smDmMinus = smDmMinus - smDmMinus / period + dmMinus[i]
     smTr      = smTr      - smTr      / period + trArr[i]
     candles[i].diPlus  = smTr > 0 ? (smDmPlus  / smTr) * 100 : 0
     candles[i].diMinus = smTr > 0 ? (smDmMinus / smTr) * 100 : 0
-    diPlusArr[i]  = candles[i].diPlus
-    diMinusArr[i] = candles[i].diMinus
+    candles[i][dmiState] = { plus: smDmPlus, minus: smDmMinus, tr: smTr, period }
   }
   const dxArr = new Array(candles.length).fill(null)
   for (let i = period; i < candles.length; i++) {
-    const sum = diPlusArr[i] + diMinusArr[i]
-    dxArr[i] = sum > 0 ? Math.abs(diPlusArr[i] - diMinusArr[i]) / sum * 100 : 0
+    dxArr[i] = directionalIndex(candles[i])
   }
   const adxStart = period * 2
   if (candles.length < adxStart) return

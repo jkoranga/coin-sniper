@@ -1,9 +1,6 @@
-import { updateRSI } from './rsi.js'
-
-export const bybitCandle = Symbol('Bybit REST candle')
+import { bybitCandle, updateLiveIndicators } from './deltaScanner.js'
 
 const intervals = {'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','4h':'240','1d':'D'}
-const duration = {'1m':60000,'3m':180000,'5m':300000,'15m':900000,'30m':1800000,'1h':3600000,'4h':14400000,'1d':86400000}
 export function createLiveCandles() {
   let socket, timer, heartbeat, stopped = false
   const topics = new Set(), latest = new Map()
@@ -44,7 +41,8 @@ export function createLiveCandles() {
       const last=candles[candles.length-1], next=entry.candle
       if (next.time === last.time && last[bybitCandle]) {
         const updated = { ...last, ...next }
-        if (next.close !== last.close && !updateRSI(updated, candles[candles.length - 2])) return null
+        const pricesChanged = next.close !== last.close || next.high !== last.high || next.low !== last.low
+        if (pricesChanged && !updateLiveIndicators(updated, candles[candles.length - 2])) return null
         return [...candles.slice(0, -1), updated]
       }
       // Missing closed candles require REST backfill rather than guessing.
