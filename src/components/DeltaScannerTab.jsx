@@ -156,7 +156,7 @@ function Countdown({ nextAt }) {
   return <span style={{fontFamily:'var(--mono)',fontSize:12,color:AM,fontWeight:700}}>⏱ {m>0?`${m}m `:''}{ s}s</span>
 }
 
-function ScreenshotButton({ cardRef, alert, size }) {
+function ScreenshotButton({ cardRef, alert, size, fullPanel = false }) {
   const [captureState, setCaptureState] = useState('idle')
 
   async function downloadScreenshot(event) {
@@ -169,6 +169,11 @@ function ScreenshotButton({ cardRef, alert, size }) {
       const canvas = await html2canvas(card, {
         backgroundColor: getComputedStyle(card).getPropertyValue('--bg').trim() || '#101820',
         logging: false,
+        scale: Math.min(window.devicePixelRatio || 1, 2),
+        onclone: (_, clone) => {
+          if (!fullPanel) return
+          Object.assign(clone.style, { top: '0', bottom: 'auto', maxHeight: 'none', overflow: 'visible' })
+        },
       })
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
       if (!blob) throw new Error('Could not render the screenshot')
@@ -519,6 +524,7 @@ function ResultChart({ alert }) {
 }
 
 function DetailSheet({ alert: a, onClose }) {
+  const cardRef = useRef(null)
   useEffect(() => {
     if (!a) return
     const fn = e => e.key === 'Escape' && onClose()
@@ -547,7 +553,7 @@ function DetailSheet({ alert: a, onClose }) {
   return (
     <>
       <div onClick={onClose} style={{position:'fixed', inset:0, zIndex:499, background:'rgba(0,0,0,0.72)', backdropFilter:'blur(5px)'}}/>
-      <div style={{
+      <div ref={cardRef} style={{
         position:'fixed', bottom:0, left:0, right:0, zIndex:500,
         background:'var(--bg1)', borderRadius:'22px 22px 0 0',
         border:`1px solid ${bd}`, maxHeight:'88vh', overflow:'auto', paddingBottom:44,
@@ -565,8 +571,8 @@ function DetailSheet({ alert: a, onClose }) {
               </div>
             </div>
             <TvIcon symbol={a.symbol} timeframe={a.timeframe} sz={32}/>
-            <a href="https://t.me/" target="_blank" rel="noopener noreferrer" style={{fontSize:11,color:CY}}>Telegram</a>
-            <button onClick={onClose} aria-label="Close details" title="Close" style={{
+            <ScreenshotButton cardRef={cardRef} alert={a} size={30} fullPanel />
+            <button data-html2canvas-ignore="true" onClick={onClose} aria-label="Close details" title="Close" style={{
               width:30, height:30, borderRadius:8, flexShrink:0, cursor:'pointer',
               display:'flex', alignItems:'center', justifyContent:'center',
               background:'var(--bg2)', border:'1px solid var(--border2)',
