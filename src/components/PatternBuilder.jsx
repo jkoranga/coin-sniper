@@ -309,6 +309,7 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
     if (k !== 'enabled' && cond.mirrorReviewReason) delete next.mirrorReviewReason
     onChange(next)
   }
+  const wickLimits = cond.rhsMode === 'greenWickLimits'
   const isHistCross = cond.histCompare && ['crossUp','crossDown'].includes(cond.op)
   const histStart = cond.histPreviousFrom ?? 3, histEnd = cond.histPreviousTo ?? 20
   const histMid = histStart + Math.ceil((histEnd-histStart+1)/2)-1
@@ -461,6 +462,34 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
             </div>
           </div>
 
+          {(wickLimits || cond.lhsField === 'greenLowerWickPct') && (
+            <Pill active={wickLimits} color={color} onClick={() => onChange({
+              ...cond, lhsField: 'greenLowerWickPct', op: '<', rhsNum: 5,
+              rhsMode: wickLimits ? 'number' : 'greenWickLimits',
+              histCompare: false, rangeCheck: true, rangeMode: 'any', rangeFrom: 0, rangeTo: -1,
+            })}>Green Wick Limits</Pill>
+          )}
+
+          {wickLimits ? (
+            <div style={{ display: 'grid', gap: 8 }}>
+              <Lbl>GREEN CANDLE 0 OR −1</Lbl>
+              <label>
+                <span>Lower wick above 0% and below (% of Open)</span>
+                <NInput value={cond.rhsNum ?? 5} onChange={v => s('rhsNum', v)} suffix="%" />
+              </label>
+              <label>
+                <input type="checkbox" checked={cond.upperWickLimit != null}
+                  onChange={e => s('upperWickLimit', e.target.checked ? 2 : null)} />
+                {' Limit upper wick on the same candle'}
+              </label>
+              {cond.upperWickLimit != null && (
+                <label>
+                  <span>Upper wick below (% of Close)</span>
+                  <NInput value={cond.upperWickLimit} onChange={v => s('upperWickLimit', v)} suffix="%" />
+                </label>
+              )}
+            </div>
+          ) : (<>
           {/* One consistent range-mode selector. Stored flags remain backward compatible. */}
           <div style={{
             padding: '9px 10px', borderRadius: 9,
@@ -840,6 +869,8 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
             )}
           </div>
 
+
+          </>)}
 
           {/* One live formula, with an explicit incomplete state. */}
           <div style={{

@@ -42,6 +42,15 @@ export function explainCondition(cond) {
   const left = fieldName(cond.lhsField)
   const right = fieldName(cond.rhsField || (hist ? cond.lhsField : ''))
   const mode = cond.rhsMode ?? (hist ? 'field' : 'number')
+  if (mode === 'greenWickLimits') {
+    const upper = cond.upperWickLimit == null ? '' : ` and upper wick below ${cond.upperWickLimit}% of Close`
+    return {
+      summary: `Either candle 0 or −1 must be green and have a lower wick above 0% and below ${cond.rhsNum ?? 5}% of Open${upper}.`,
+      steps: [{ label: 'Wick size', text: 'Divide the lower wick by Open and the upper wick by Close, then multiply by 100. Both limits apply to the same candle.' }],
+      note: 'Candle 0 is still forming.',
+    }
+  }
+
   const op = cond.op === '% Diff' ? (cond.histPctOp || '>=') : cond.op
   const direction = opWords[op] || 'compared with'
   const scope = cond.htfTf ? `${cond.htfTf} candle chart (higher timeframe)` : 'the pattern’s selected chart timeframe'
