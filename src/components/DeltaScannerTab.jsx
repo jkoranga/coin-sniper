@@ -127,17 +127,14 @@ function tvUrl(symbol, tf = '15m') {
 }
 
 function TvIcon({ symbol, timeframe, sz = 26 }) {
+  const label = `Open ${timeframe} on TradingView`
   return (
     <a href={tvUrl(symbol, timeframe)} target="_blank" rel="noopener noreferrer"
-      onClick={e => e.stopPropagation()} title={`Open ${timeframe} on TradingView`}
-      style={{
-        display:'inline-flex', alignItems:'center', justifyContent:'center',
-        width:sz, height:sz, borderRadius:6, flexShrink:0,
-        background:'rgba(33,150,243,0.12)', border:'1.5px solid rgba(33,150,243,0.35)',
-        color:'#2196f3', textDecoration:'none',
-      }}>
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+      onClick={e => e.stopPropagation()} title={label} aria-label={label}
+      className="result-tradingview" style={{ width: sz, height: sz }}>
+      <svg aria-hidden="true" width="19" height="14" viewBox="0 0 28 20" fill="currentColor">
+        <path d="M0 3h15v4H9.5v10H5.5V7H0zM16 17h4.5L28 3h-4.5z"/>
+        <circle cx="17.5" cy="5" r="2"/>
       </svg>
     </a>
   )
@@ -262,12 +259,7 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
       borderRadius:13, border:`2px solid ${bd}`, background:bg, padding:'13px',
       cursor:'pointer', position:'relative',
     }}>
-      <button data-html2canvas-ignore="true" onClick={e=>{e.stopPropagation();onDismiss()}} style={{
-        position:'absolute', top:8, right:8, width:22, height:22, borderRadius:5,
-        background:'rgba(0,0,0,0.3)', border:'1px solid var(--border2)',
-        color:'var(--text3)', fontSize:13, display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer',
-      }}>×</button>
-      <div style={{display:'flex', alignItems:'center', gap:9, marginBottom:10, paddingRight:25}}>
+      <div className="result-card-header">
         <span style={{fontSize:25, flexShrink:0}}>{a.scannerIcon}</span>
         <div style={{flex:1,minWidth:0}}>
           <div style={{display:'flex',alignItems:'center',gap:7,flexWrap:'wrap'}}>
@@ -276,8 +268,12 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
           </div>
           <div style={{fontSize:11,color:'var(--text3)',fontFamily:'var(--mono)',marginTop:3}}>{base}/USDT · {a.timeframe} · {timeSince(a.time)}</div>
         </div>
-        <TvIcon symbol={a.symbol} timeframe={a.timeframe} sz={31}/>
-        <ScreenshotButton cardRef={cardRef} alert={a} size={31}/>
+        <div className="result-card-actions">
+          <TvIcon symbol={a.symbol} timeframe={a.timeframe} sz={30}/>
+          <ScreenshotButton cardRef={cardRef} alert={a} size={30}/>
+          <button type="button" className="result-card-close" data-html2canvas-ignore="true"
+            aria-label="Dismiss result" onClick={event => { event.stopPropagation(); onDismiss() }}>×</button>
+        </div>
       </div>
       {a.details?.run?.length >= 2 && (
         <div style={{marginBottom:9}}>
@@ -285,7 +281,7 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
           <MiniCandleChart candles={a.details.run} timeframe={a.details.chartTimeframe || a.timeframe}/>
         </div>
       )}
-      <div style={{display:'grid',gridTemplateColumns:'repeat(4,minmax(0,1fr))',gap:5,marginBottom:8}}>
+      <div className="result-card-stats">
         {[
           ['PRICE',a.details?.close != null ? fmt(a.details.close) : '—','var(--text)'],
           ['EMA 9',a.details?.ema9 != null ? fmt(a.details.ema9) : '—','#4dabf7'],
@@ -294,7 +290,7 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
         ].map(([label,value,color])=>(
           <div key={label} style={{borderRadius:8,padding:'7px 6px',background:'rgba(0,0,0,.22)',border:'1px solid rgba(255,255,255,.08)',minWidth:0}}>
             <div style={{fontSize:8,fontFamily:'var(--mono)',color,marginBottom:3,fontWeight:800}}>{label}</div>
-            <div style={{fontWeight:800,fontSize:11,color:'var(--text)',fontFamily:'var(--mono)',overflow:'hidden',textOverflow:'ellipsis'}}>{value}</div>
+            <div style={{fontWeight:800,fontSize:11,color:'var(--text)',fontFamily:'var(--mono)',overflowWrap:'anywhere'}}>{value}</div>
           </div>
         ))}
       </div>
@@ -562,27 +558,27 @@ function DetailSheet({ alert: a, onClose }) {
         <div style={{padding:'14px 16px 0'}}>
 
           {/* Header */}
-          <div style={{display:'flex', alignItems:'center', gap:10, marginBottom:14}}>
+          <div className="result-card-header">
             <span style={{fontSize:26, flexShrink:0}}>{a.scannerIcon}</span>
             <div style={{flex:1, minWidth:0}}>
+              <div className="result-card-heading">
               <div style={{fontWeight:900, fontSize:17, color:col, lineHeight:1.15}}>{a.scannerName}</div>
-              <div style={{fontSize:11, fontFamily:'var(--mono)', color:'var(--text3)', marginTop:3}}>
-                {a.symbol} · {a.timeframe} · {timeSince(a.time)}
-              </div>
-            </div>
-            <TvIcon symbol={a.symbol} timeframe={a.timeframe} sz={32}/>
-            <ScreenshotButton cardRef={cardRef} alert={a} size={30} fullPanel />
-            <button data-html2canvas-ignore="true" onClick={onClose} aria-label="Close details" title="Close" style={{
-              width:30, height:30, borderRadius:8, flexShrink:0, cursor:'pointer',
-              display:'flex', alignItems:'center', justifyContent:'center',
-              background:'var(--bg2)', border:'1px solid var(--border2)',
-              color:'var(--text2)', fontSize:20, fontWeight:700, lineHeight:1,
-            }}>×</button>
             <span style={{
               padding:'4px 10px', borderRadius:7, fontSize:11, fontWeight:800,
               background:isBull?'rgba(0,230,118,0.12)':'rgba(255,60,80,0.12)',
               color:col, border:`1.5px solid ${col}55`, fontFamily:'var(--mono)',
             }}>{isBull?'BULL':'BEAR'}</span>
+              </div>
+              <div style={{fontSize:11, fontFamily:'var(--mono)', color:'var(--text3)', marginTop:3}}>
+                {a.symbol} · {a.timeframe} · {timeSince(a.time)}
+              </div>
+            </div>
+            <div className="result-card-actions">
+              <TvIcon symbol={a.symbol} timeframe={a.timeframe} sz={30}/>
+              <ScreenshotButton cardRef={cardRef} alert={a} size={30} fullPanel />
+              <button type="button" className="result-card-close" data-html2canvas-ignore="true"
+                onClick={onClose} aria-label="Close details">×</button>
+            </div>
           </div>
 
           <ResultChart key={`${a.symbol}:${a.timeframe}:${a.id ?? a.time}`} alert={a}/>
