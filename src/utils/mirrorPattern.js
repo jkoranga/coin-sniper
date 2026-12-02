@@ -37,7 +37,6 @@ export function mirrorCondition(cond, nextId = () => Math.random().toString(36).
   let histPctThreshold = cond.histPctThreshold
   let histPctOp = cond.histPctOp
   const warnings = []
-  if (mode === 'greenWickLimits') warnings.push('Green Wick Limits needs a manual replacement in a mirrored pattern.')
 
   if (mode === 'number' && numeric(rhsNum)) {
     if (isRsi) rhsNum = rounded(100 - Number(rhsNum))
@@ -101,6 +100,9 @@ export function mirrorCondition(cond, nextId = () => Math.random().toString(36).
   const result = {
     ...cond,
     id: nextId(),
+    ...(['greenWickLimits', 'redWickLimits'].includes(mode) && {
+      rhsMode: mode === 'greenWickLimits' ? 'redWickLimits' : 'greenWickLimits',
+    }),
     op: isDirectional ? (MIRROR_OP[cond.op] || cond.op) : cond.op,
     lhsField: MIRROR_FIELD[lhs] || lhs,
     rhsField: MIRROR_FIELD[rhs] || rhs,
