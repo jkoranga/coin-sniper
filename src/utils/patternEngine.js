@@ -68,6 +68,14 @@ export function validateConditionConfig(cond) {
 
   const validNumber = value => value !== null && value !== undefined &&
     String(value).trim() !== '' && Number.isFinite(Number(value))
+  if (cond.rhsMode === 'greenWickLimits') {
+    const validLimit = value => validNumber(value) && Number(value) > 0
+    if (cond.lhsField !== 'greenLowerWickPct') return invalid('Choose the green lower wick field.')
+    if (!validLimit(cond.rhsNum ?? 5)) return invalid('Enter a lower wick limit greater than zero.')
+    if (cond.upperWickLimit != null && !validLimit(cond.upperWickLimit)) {
+      return invalid('Enter an upper wick limit greater than zero.')
+    }
+  }
   const validIndex = (value, min, max) => validNumber(value) &&
     Number.isInteger(Number(value)) && Number(value) >= min && Number(value) <= max
   const standardOperators = ['>', '>=', '<', '<=', '=', '≠']
@@ -114,13 +122,13 @@ export function validateConditionConfig(cond) {
   }
 
   const mode = cond.rhsMode ?? (cond.histCompare ? 'field' : null)
-  if (!['number', 'field', 'mult', 'pct', 'pctdiff', 'slope'].includes(mode)) {
+  if (!['number', 'field', 'mult', 'pct', 'pctdiff', 'slope', 'greenWickLimits'].includes(mode)) {
     return invalid('Choose a Compare With mode (Value, Field, Multiplier, Percent, Diff or Slope).')
   }
   if (['crossUp', 'crossDown'].includes(cond.op) && mode !== 'field') {
     return invalid('Cross Up / Down requires the Field comparison mode.')
   }
-  if (!['number', 'slope'].includes(mode)) {
+  if (!['number', 'slope', 'greenWickLimits'].includes(mode)) {
     const field = cond.histCompare ? (cond.rhsField || cond.lhsField) : cond.rhsField
     if (!field || !FIELD_MAP[field]) return invalid('Choose a valid historical / right indicator.')
     if (!cond.histCompare && !cond.rangeCheck && !validIndex(cond.rhsOffset ?? 0, -1000, 0)) {
@@ -185,6 +193,11 @@ const OP_SYM = { '=': '==', '≠': '!=' }
 export function condFormula(c) {
   // HTF prefix — shown when condition runs on a higher timeframe
   const htfPfx = c.htfTf ? `[${c.htfTf.toUpperCase()}] ` : ''
+  if (c.rhsMode === 'greenWickLimits') {
+    const upper = c.upperWickLimit == null ? '' : ` AND Upper wick < ${c.upperWickLimit}% of Close`
+    return `${htfPfx}ANY[0→-1] Green · 0% < Lower wick < ${c.rhsNum ?? 5}% of Open${upper}`
+  }
+
 
   // Special label for needsPrev fields
   function fieldLabel(fieldId, offset) {
@@ -338,6 +351,18 @@ export function compilePattern(pattern, _htfCandlesMap) {
       const accessors = resolveAccessors(cond)
       if (!accessors) return null
       const { arr, L, getC: gC, getVal: gV } = accessors
+
+      if (cond.rhsMode === 'greenWickLimits') {
+        return [gC(0), gC(-1)].some(candle => {
+          if (!candle || !(candle.open > 0 && candle.close > candle.open)) return false
+          const lower = (candle.open - candle.low) / candle.open * 100
+          if (!(lower > 0 && lower < Number(cond.rhsNum ?? 5))) return false
+          if (cond.upperWickLimit == null) return true
+          const upper = (candle.high - candle.close) / candle.close * 100
+          return upper >= 0 && upper < Number(cond.upperWickLimit)
+        })
+      }
+
 
       // ── Historical range comparison: current window vs older reference window ──
       if (cond.histCompare) {
