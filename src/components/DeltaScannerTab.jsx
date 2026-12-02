@@ -156,15 +156,73 @@ function Countdown({ nextAt }) {
   return <span style={{fontFamily:'var(--mono)',fontSize:12,color:AM,fontWeight:700}}>⏱ {m>0?`${m}m `:''}{ s}s</span>
 }
 
+function ScreenshotButton({ cardRef, alert, size, fullPanel = false }) {
+  const [captureState, setCaptureState] = useState('idle')
+
+  async function downloadScreenshot(event) {
+    event.stopPropagation()
+    const card = cardRef.current
+    if (!card || captureState === 'loading') return
+    setCaptureState('loading')
+    try {
+      const { default: html2canvas } = await import('html2canvas')
+      const canvas = await html2canvas(card, {
+        backgroundColor: getComputedStyle(card).getPropertyValue('--bg').trim() || '#101820',
+        logging: false,
+        scale: Math.min(window.devicePixelRatio || 1, 2),
+        onclone: (_, clone) => {
+          if (!fullPanel) return
+          Object.assign(clone.style, { top: '0', bottom: 'auto', maxHeight: 'none', overflow: 'visible' })
+        },
+      })
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+      if (!blob) throw new Error('Could not render the screenshot')
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      const name = `${alert.symbol}-${alert.timeframe}`.replace(/[^a-z0-9_-]/gi, '-')
+      link.download = `coin-sniper-${name}.png`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 30000)
+      setCaptureState('idle')
+    } catch {
+      setCaptureState('error')
+    }
+  }
+
+  const label = captureState === 'error' ? 'Screenshot failed. Tap to retry.' : 'Download card screenshot'
+  return (
+    <button type="button" onClick={downloadScreenshot}
+      title={label} aria-label={label} aria-busy={captureState === 'loading'}
+      disabled={captureState === 'loading'} data-html2canvas-ignore="true"
+      style={{
+        width:size, height:size, flexShrink:0, borderRadius:6,
+        display:'inline-grid', placeItems:'center',
+        background:'var(--bg3)', border:'1px solid var(--border2)',
+        color:captureState === 'error' ? 'var(--red)' : 'var(--text2)',
+      }}>
+      {captureState === 'error' ? '!' : (
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+          <path d="M3 7h4l2-3h6l2 3h4v13H3z"/>
+          <circle cx="12" cy="13" r="3"/>
+        </svg>
+      )}
+    </button>
+  )
+}
+
 // ── Alert list row ─────────────────────────────────────────────────────────────
 function AlertRow({ a, onDismiss, onTap, resultFilter }) {
+  const cardRef = useRef(null)
   const isBull = a.side === 'bull'
   if (resultFilter === 'bull' && !isBull) return null
   if (resultFilter === 'bear' && isBull) return null
   const col = isBull ? GR : RD, bd = isBull ? 'rgba(0,200,100,0.35)' : 'rgba(255,60,80,0.35)', bg = isBull ? 'rgba(0,230,118,0.05)' : 'rgba(255,60,80,0.05)'
   const base = a.symbol.replace('USDT', '')
   return (
-    <div onClick={() => onTap(a)} style={{
+    <div ref={cardRef} onClick={() => onTap(a)} style={{
       display:'flex', alignItems:'center', gap:9, padding:'10px 11px',
       borderRadius:11, cursor:'pointer', border:`1.5px solid ${bd}`, background:bg,
     }}>
@@ -182,7 +240,8 @@ function AlertRow({ a, onDismiss, onTap, resultFilter }) {
         </div>
       </div>
       <TvIcon symbol={a.symbol} timeframe={a.timeframe} sz={24}/>
-      <button onClick={e=>{e.stopPropagation();onDismiss()}} style={{
+        <ScreenshotButton cardRef={cardRef} alert={a} size={24}/>
+      <button data-html2canvas-ignore="true" onClick={e=>{e.stopPropagation();onDismiss()}} style={{
         width:22, height:22, borderRadius:5, background:'var(--bg3)', border:'1px solid var(--border)',
         color:'var(--text3)', fontSize:13, display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer', flexShrink:0,
       }}>×</button>
@@ -192,17 +251,18 @@ function AlertRow({ a, onDismiss, onTap, resultFilter }) {
 
 // ── Alert card (expanded) ──────────────────────────────────────────────────────
 function AlertCard({ a, onDismiss, onTap, resultFilter }) {
+  const cardRef = useRef(null)
   const isBull = a.side === 'bull'
   if (resultFilter === 'bull' && !isBull) return null
   if (resultFilter === 'bear' && isBull) return null
   const col = isBull ? GR : RD, bd = isBull ? 'rgba(0,200,100,0.4)' : 'rgba(255,60,80,0.4)', bg = isBull ? 'rgba(0,230,118,0.07)' : 'rgba(255,60,80,0.07)'
   const base = a.symbol.replace('USDT','')
   return (
-    <div onClick={() => onTap(a)} style={{
+    <div ref={cardRef} onClick={() => onTap(a)} style={{
       borderRadius:13, border:`2px solid ${bd}`, background:bg, padding:'13px',
       cursor:'pointer', position:'relative',
     }}>
-      <button onClick={e=>{e.stopPropagation();onDismiss()}} style={{
+      <button data-html2canvas-ignore="true" onClick={e=>{e.stopPropagation();onDismiss()}} style={{
         position:'absolute', top:8, right:8, width:22, height:22, borderRadius:5,
         background:'rgba(0,0,0,0.3)', border:'1px solid var(--border2)',
         color:'var(--text3)', fontSize:13, display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer',
@@ -217,6 +277,7 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
           <div style={{fontSize:11,color:'var(--text3)',fontFamily:'var(--mono)',marginTop:3}}>{base}/USDT · {a.timeframe} · {timeSince(a.time)}</div>
         </div>
         <TvIcon symbol={a.symbol} timeframe={a.timeframe} sz={31}/>
+        <ScreenshotButton cardRef={cardRef} alert={a} size={31}/>
       </div>
       {a.details?.run?.length >= 2 && (
         <div style={{marginBottom:9}}>
@@ -238,19 +299,6 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
         ))}
       </div>
       {a.details?.rsi14 != null && <div style={{fontSize:10,color:'var(--text3)',fontFamily:'var(--mono)'}}>RSI 14 <b style={{color:'#b388ff'}}>{a.details.rsi14.toFixed(1)}</b></div>}
-      <div style={{display:'flex', gap:8, marginTop:6}}>
-        <a href={tvUrl(a.symbol, a.timeframe)} target="_blank" rel="noopener noreferrer"
-          onClick={e=>e.stopPropagation()} style={{
-          display:'inline-flex', alignItems:'center', gap:5,
-          padding:'6px 12px', borderRadius:7, fontSize:10, fontFamily:'var(--mono)', fontWeight:700,
-          border:'1px solid rgba(33,150,243,0.4)', background:'rgba(33,150,243,0.1)', color:'#2196f3', textDecoration:'none',
-        }}>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
-          </svg>
-          TradingView
-        </a>
-      </div>
       <div style={{fontSize:9, color:'var(--text3)', opacity:.5, marginTop:6}}>Tap for details →</div>
     </div>
   )
@@ -476,6 +524,7 @@ function ResultChart({ alert }) {
 }
 
 function DetailSheet({ alert: a, onClose }) {
+  const cardRef = useRef(null)
   useEffect(() => {
     if (!a) return
     const fn = e => e.key === 'Escape' && onClose()
@@ -504,7 +553,7 @@ function DetailSheet({ alert: a, onClose }) {
   return (
     <>
       <div onClick={onClose} style={{position:'fixed', inset:0, zIndex:499, background:'rgba(0,0,0,0.72)', backdropFilter:'blur(5px)'}}/>
-      <div style={{
+      <div ref={cardRef} style={{
         position:'fixed', bottom:0, left:0, right:0, zIndex:500,
         background:'var(--bg1)', borderRadius:'22px 22px 0 0',
         border:`1px solid ${bd}`, maxHeight:'88vh', overflow:'auto', paddingBottom:44,
@@ -522,8 +571,8 @@ function DetailSheet({ alert: a, onClose }) {
               </div>
             </div>
             <TvIcon symbol={a.symbol} timeframe={a.timeframe} sz={32}/>
-            <a href="https://t.me/" target="_blank" rel="noopener noreferrer" style={{fontSize:11,color:CY}}>Telegram</a>
-            <button onClick={onClose} aria-label="Close details" title="Close" style={{
+            <ScreenshotButton cardRef={cardRef} alert={a} size={30} fullPanel />
+            <button data-html2canvas-ignore="true" onClick={onClose} aria-label="Close details" title="Close" style={{
               width:30, height:30, borderRadius:8, flexShrink:0, cursor:'pointer',
               display:'flex', alignItems:'center', justifyContent:'center',
               background:'var(--bg2)', border:'1px solid var(--border2)',
