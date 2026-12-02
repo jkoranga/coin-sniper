@@ -269,7 +269,7 @@ const CS_TABS = [
   { id: '1h',  label: '1h',  color: '#4dabf7' },
   { id: '4h',  label: '4h',  color: '#9775fa' },
   { id: '1d',  label: 'D', color: '#f783ac' },
-  { id: 'clear', label: 'C', color: '#ff4757', isClear: true },
+  { id: 'clear', label: 'Clear results', color: '#ff4757', isClear: true },
   { id: 'builder',  label: '🔧', color: 'var(--lime)', isBuilder: true },
   { id: 'settings', label: 'settings', color: ORANGE, isSettings: true },
 ]
@@ -1197,6 +1197,8 @@ export default function App() {
           return (
             <button
               key={tab.id}
+              aria-label={tab.isClear ? tab.label : undefined}
+              title={tab.isClear ? tab.label : undefined}
               className={`bottom-tab${tab.isSettings?' bottom-tab-settings':''}${tab.isBuilder&&isActive?' bottom-tab-builder-active':''}`}
               onClick={() => {
                 if (tab.isClear) { clearAllResults(); return }
@@ -1211,7 +1213,9 @@ export default function App() {
                 borderTop: isActive ? `2px solid ${tab.color}` : '2px solid transparent',
               }}>
               {tab.isClear ? (
-                <span style={{fontSize:17,fontWeight:900,lineHeight:1}}>C</span>
+                <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 6h18M9 6V3h6v3m4 0-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6m5 4v7m4-7v7"/>
+                </svg>
               ) : tab.isSettings ? (
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
                   style={{ transition:'transform .3s', transform: isActive?'rotate(45deg)':'rotate(0deg)' }}>
