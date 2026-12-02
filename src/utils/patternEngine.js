@@ -61,6 +61,18 @@ const FIELD_MAP = Object.fromEntries(FIELDS.map(f => [f.id, f]))
 
 // Validate what the user can configure before evaluating live market data.
 // "Ready" means syntactically evaluable, NOT that the current candles match.
+function wickWindow(condition) {
+  if (condition.histCompare || condition.rangeCheck) {
+    return {
+      from: condition.rangeFrom ?? (condition.histCompare ? -1 : 0),
+      to: condition.rangeTo ?? -1,
+      any: condition.rangeMode !== 'all',
+    }
+  }
+  const offset = condition.lhsOffset ?? 0
+  return { from: offset, to: offset, any: true }
+}
+
 export function validateConditionConfig(cond) {
   const invalid = reason => ({ valid: false, reason })
   if (!cond || typeof cond !== 'object') return invalid('Condition is missing.')
@@ -68,6 +80,8 @@ export function validateConditionConfig(cond) {
 
   const validNumber = value => value !== null && value !== undefined &&
     String(value).trim() !== '' && Number.isFinite(Number(value))
+  const validIndex = (value, min, max) => validNumber(value) &&
+    Number.isInteger(Number(value)) && Number(value) >= min && Number(value) <= max
   if (['greenWickLimits', 'redWickLimits'].includes(cond.rhsMode)) {
     const validLimit = value => validNumber(value) && Number(value) > 0
     const mainField = cond.rhsMode === 'redWickLimits' ? 'redUpperWickPct' : 'greenLowerWickPct'
@@ -76,9 +90,12 @@ export function validateConditionConfig(cond) {
     if (cond.upperWickLimit != null && !validLimit(cond.upperWickLimit)) {
       return invalid('Enter an optional wick limit greater than zero.')
     }
+    const { from, to } = wickWindow(cond)
+    const newest = cond.histCompare ? -1 : 0
+    if (![from, to].every(offset => validIndex(offset, -1000, newest))) {
+      return invalid('Choose valid candle offsets for the wick condition.')
+    }
   }
-  const validIndex = (value, min, max) => validNumber(value) &&
-    Number.isInteger(Number(value)) && Number(value) >= min && Number(value) <= max
   const standardOperators = ['>', '>=', '<', '<=', '=', '≠']
   const histOperators = [...standardOperators, 'crossUp', 'crossDown', '% Diff']
   const ops = cond.histCompare ? histOperators : standardOperators
@@ -86,6 +103,9 @@ export function validateConditionConfig(cond) {
 
   if (cond.htfTf && !['1m', '3m', '5m', '15m', '30m', '1h', '4h', '1d'].includes(cond.htfTf)) {
     return invalid('Choose a supported higher timeframe.')
+  }
+  if (['greenWickLimits', 'redWickLimits'].includes(cond.rhsMode)) {
+    return { valid: true, reason: 'Ready to evaluate. Signal depends on market data.' }
   }
   if (cond.histCompare) {
     const cf = cond.histCurrentFrom ?? 1
@@ -123,13 +143,13 @@ export function validateConditionConfig(cond) {
   }
 
   const mode = cond.rhsMode ?? (cond.histCompare ? 'field' : null)
-  if (!['number', 'field', 'mult', 'pct', 'pctdiff', 'slope', 'greenWickLimits', 'redWickLimits'].includes(mode)) {
+  if (!['number', 'field', 'mult', 'pct', 'pctdiff', 'slope'].includes(mode)) {
     return invalid('Choose a Compare With mode (Value, Field, Multiplier, Percent, Diff or Slope).')
   }
   if (['crossUp', 'crossDown'].includes(cond.op) && mode !== 'field') {
     return invalid('Cross Up / Down requires the Field comparison mode.')
   }
-  if (!['number', 'slope', 'greenWickLimits', 'redWickLimits'].includes(mode)) {
+  if (!['number', 'slope'].includes(mode)) {
     const field = cond.histCompare ? (cond.rhsField || cond.lhsField) : cond.rhsField
     if (!field || !FIELD_MAP[field]) return invalid('Choose a valid historical / right indicator.')
     if (!cond.histCompare && !cond.rangeCheck && !validIndex(cond.rhsOffset ?? 0, -1000, 0)) {
@@ -198,7 +218,9 @@ export function condFormula(c) {
     const red = c.rhsMode === 'redWickLimits'
     const main = red ? 'Upper wick' : 'Lower wick'
     const other = c.upperWickLimit == null ? '' : ` AND ${red ? 'Lower wick' : 'Upper wick'} < ${c.upperWickLimit}% of Close`
-    return `${htfPfx}ANY[0→-1] ${red ? 'Red' : 'Green'} · 0% < ${main} < ${c.rhsNum ?? 5}% of Open${other}`
+    const { from, to, any } = wickWindow(c)
+    const window = c.histCompare || c.rangeCheck ? `${any ? 'ANY' : 'ALL'}[${from}→${to}]` : `[${from}]`
+    return `${htfPfx}${c.histCompare ? 'PAST ' : ''}${window} ${red ? 'Red' : 'Green'} · 0% < ${main} < ${c.rhsNum ?? 5}% of Open${other}`
   }
 
 
@@ -357,8 +379,18 @@ export function compilePattern(pattern, _htfCandlesMap) {
 
       if (['greenWickLimits', 'redWickLimits'].includes(cond.rhsMode)) {
         const red = cond.rhsMode === 'redWickLimits'
-        return [gC(0), gC(-1)].some(candle => {
-          if (!candle) return false
+        const { from, to, any } = wickWindow(cond)
+        const start = Math.min(from, to)
+        const end = Math.max(from, to)
+        const matches = []
+        for (let offset = start; offset <= end; offset++) {
+          const candle = gC(offset)
+          if (!candle) return null
+          matches.push(matchesWicks(candle))
+        }
+        return any ? matches.some(Boolean) : matches.every(Boolean)
+
+        function matchesWicks(candle) {
           const { open, close, high, low } = candle
           if (!(open > 0 && close > 0 && (red ? close < open : close > open))) return false
           const main = (red ? high - open : open - low) / open * 100
@@ -366,7 +398,7 @@ export function compilePattern(pattern, _htfCandlesMap) {
           if (cond.upperWickLimit == null) return true
           const other = (red ? close - low : high - close) / close * 100
           return other >= 0 && other < Number(cond.upperWickLimit)
-        })
+        }
       }
 
 

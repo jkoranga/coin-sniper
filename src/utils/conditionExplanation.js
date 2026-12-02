@@ -47,9 +47,9 @@ export function explainCondition(cond) {
     const main = red ? 'upper wick' : 'lower wick'
     const other = cond.upperWickLimit == null ? '' : ` and ${red ? 'lower wick' : 'upper wick'} below ${cond.upperWickLimit}% of Close`
     return {
-      summary: `Either candle 0 or −1 must be ${red ? 'red' : 'green'} and have a ${main} above 0% and below ${cond.rhsNum ?? 5}% of Open${other}.`,
+      summary: `A qualifying candle in the selected range must be ${red ? 'red' : 'green'} and have a ${main} above 0% and below ${cond.rhsNum ?? 5}% of Open${other}.`,
       steps: [{ label: 'Wick size', text: 'Both limits apply to the same candle.' }],
-      note: 'Candle 0 is still forming.',
+      note: 'Use ANY or ALL to control how many candles in a range must match.',
     }
   }
 

@@ -332,10 +332,10 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
       onChange({
         ...next, lhsField: field === 'redWickLimits' ? 'redUpperWickPct' : 'greenLowerWickPct',
         op: '<', rhsNum: wickLimits ? cond.rhsNum : 5, rhsMode: field,
-        histCompare: false, rangeCheck: true, rangeMode: 'any', rangeFrom: 0, rangeTo: -1,
+        ...(!wickLimits && { histCompare: false, rangeCheck: true, rangeMode: 'any', rangeFrom: 0, rangeTo: -1 }),
       })
     } else if (wickLimits) {
-      onChange({ ...next, lhsField: field, rhsMode: 'number', rhsNum: 0 })
+      onChange({ ...next, lhsField: field, histCompare: false, rangeCheck: cond.histCompare || cond.rangeCheck, rhsMode: 'number', rhsNum: 0 })
     } else s('lhsField', field)
   }
   const isHistCross = cond.histCompare && ['crossUp','crossDown'].includes(cond.op)
@@ -490,28 +490,6 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
             </div>
           </div>
 
-          {wickLimits ? (
-            <div style={{ display: 'grid', gap: 8 }}>
-              <Lbl>LEFT — candle field</Lbl>
-              <FSelect value={cond.rhsMode} onField={selectLeftField} color={color} hideOffset showWickLimits />
-              <Lbl>{redWicks ? 'RED' : 'GREEN'} CANDLE 0 OR −1</Lbl>
-              <label>
-                <span>{mainWick} above 0% and below (% of Open)</span>
-                <NInput value={cond.rhsNum ?? 5} onChange={v => s('rhsNum', v)} suffix="%" />
-              </label>
-              <label>
-                <input type="checkbox" checked={cond.upperWickLimit != null}
-                  onChange={e => s('upperWickLimit', e.target.checked ? 2 : null)} />
-                {' Limit '}{otherWick.toLowerCase()}{' on the same candle'}
-              </label>
-              {cond.upperWickLimit != null && (
-                <label>
-                  <span>{otherWick} below (% of Close)</span>
-                  <NInput value={cond.upperWickLimit} onChange={v => s('upperWickLimit', v)} suffix="%" />
-                </label>
-              )}
-            </div>
-          ) : (<>
           {/* One consistent range-mode selector. Stored flags remain backward compatible. */}
           <div style={{
             padding: '9px 10px', borderRadius: 9,
@@ -532,6 +510,12 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
                       if (selected) return
                       const historical = mode === 'hist'
                       const multi = mode === 'multi'
+                      if (wickLimits) {
+                        const from = historical ? Math.min(-1, cond.rangeFrom ?? -1) : cond.rangeFrom ?? 0
+                        const to = historical ? Math.min(-1, cond.rangeTo ?? -1) : cond.rangeTo ?? -1
+                        onChange({ ...cond, histCompare: historical, rangeCheck: multi, rangeFrom: from, rangeTo: to })
+                        return
+                      }
                       onChange({
                         ...cond, histCompare: historical, rangeCheck: multi,
                         op: historical || ['crossUp','crossDown','% Diff'].includes(cond.op) ? '' : cond.op,
@@ -555,7 +539,7 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
           </div>
 
           {/* RANGE WINDOW CONTROLS (shown when range is on) */}
-          {cond.rangeCheck && (
+          {(cond.rangeCheck || (wickLimits && cond.histCompare)) && (
             <div style={{
               padding: '10px 10px', borderRadius: 8,
               background: `${color}0a`, border: `1px solid ${color}30`,
@@ -570,7 +554,7 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
                     color: 'var(--text)', borderRadius: 7, padding: '6px 8px', fontSize: 11,
                     fontFamily: 'var(--mono)',
                   }}>
-                    {Array.from({ length: 21 }, (_, i) => -i).map(v => (
+                    {Array.from({ length: 21 }, (_, i) => -i).filter(v => !(wickLimits && cond.histCompare && v === 0)).map(v => (
                       <option key={v} value={v}>[{v}] {v === 0 ? 'Current' : `Prev ${Math.abs(v)}`}</option>
                     ))}
                   </select>
@@ -582,7 +566,7 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
                     color: 'var(--text)', borderRadius: 7, padding: '6px 8px', fontSize: 11,
                     fontFamily: 'var(--mono)',
                   }}>
-                    {Array.from({ length: 21 }, (_, i) => -i).map(v => (
+                    {Array.from({ length: 21 }, (_, i) => -i).filter(v => !(wickLimits && cond.histCompare && v === 0)).map(v => (
                       <option key={v} value={v}>[{v}] {v === 0 ? 'Current' : `Prev ${Math.abs(v)}`}</option>
                     ))}
                   </select>
@@ -620,6 +604,30 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
           )}
 
 
+          {wickLimits ? (
+            <div style={{ display: 'grid', gap: 8 }}>
+              <Lbl>LEFT — candle field</Lbl>
+              <FSelect value={cond.rhsMode} onField={selectLeftField} color={color}
+                offset={cond.lhsOffset} onOffset={v => s('lhsOffset', v)}
+                hideOffset={cond.rangeCheck || cond.histCompare} showWickLimits />
+              <Lbl>{redWicks ? 'RED' : 'GREEN'} CANDLE WICK LIMITS</Lbl>
+              <label>
+                <span>{mainWick} above 0% and below (% of Open)</span>
+                <NInput value={cond.rhsNum ?? 5} onChange={v => s('rhsNum', v)} suffix="%" />
+              </label>
+              <label>
+                <input type="checkbox" checked={cond.upperWickLimit != null}
+                  onChange={e => s('upperWickLimit', e.target.checked ? 2 : null)} />
+                {' Limit '}{otherWick.toLowerCase()}{' on the same candle'}
+              </label>
+              {cond.upperWickLimit != null && (
+                <label>
+                  <span>{otherWick} below (% of Close)</span>
+                  <NInput value={cond.upperWickLimit} onChange={v => s('upperWickLimit', v)} suffix="%" />
+                </label>
+              )}
+            </div>
+          ) : (<>
           {cond.histCompare && (
             <div style={{
               padding: 10, borderRadius: 8,
