@@ -1,3 +1,5 @@
+import { bybitCandle } from './liveCandles.js'
+import { attachRSI } from './rsi.js'
 // ─── Coins Sniper — Delta India Perpetuals via Bybit feed ─────────────────────
 // Delta India's API blocks ALL external IPs (Cloudflare WAF allowlist).
 // Bybit carries the same USDT perpetuals at near-identical prices.
@@ -129,7 +131,10 @@ export async function fetchDeltaCandles(symbol, interval = '15m', limit = 60, ti
           .sort((a, b) => a.time - b.time) // Bybit returns newest first
           
         const clean = uniqueCandles(raw)
-        if (clean.length >= 3) return attachIndicators(clean, ticker).slice(-limit)
+        if (clean.length >= 3) {
+          clean[clean.length - 1][bybitCandle] = true
+          return attachIndicators(clean, ticker).slice(-limit)
+        }
       }
 
       // Binance Futures kline fallback; never request stock/commodity endpoints for crypto.
@@ -201,30 +206,7 @@ function attachEMAn(candles, period, key) {
   }
 }
 
-function attachRSI(candles, period = 14) {
-  // Proper Wilder smoothing — matches scanner.js and TradingView
-  if (!candles || candles.length < period + 1) return
-  let gains = 0, losses = 0
-  for (let i = 1; i <= period; i++) {
-    const diff = candles[i].close - candles[i - 1].close
-    if (diff >= 0) gains += diff; else losses -= diff
-  }
-  let avgGain = gains / period
-  let avgLoss = losses / period
-  for (let i = 0; i < candles.length; i++) {
-    if (i < period) { candles[i].rsi = null; candles[i].rsi14 = null; continue }
-    if (i === period) {
-      const v = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - 100 / (1 + avgGain / avgLoss)
-      candles[i].rsi = v; candles[i].rsi14 = v
-    } else {
-      const diff = candles[i].close - candles[i - 1].close
-      avgGain = (avgGain * (period - 1) + (diff > 0 ? diff : 0)) / period
-      avgLoss = (avgLoss * (period - 1) + (diff < 0 ? -diff : 0)) / period
-      const v = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - 100 / (1 + avgGain / avgLoss)
-      candles[i].rsi = v; candles[i].rsi14 = v
-    }
-  }
-}
+
 
 function attachDMI(candles, period = 14) {
   // Proper Wilder smoothing — matches scanner.js and TradingView
