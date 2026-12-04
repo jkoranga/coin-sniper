@@ -14,3 +14,11 @@ crons = ["*/3 * * * *"]
 binding = "SCANNER_KV"
 # Replace this placeholder with the ID of the existing coin-sniper-data KV namespace.
 id = "d6f69fa8b6534a95a091bff87f544a41"
+
+[[durable_objects.bindings]]
+name = "ALERT_STATE"
+class_name = "ScannerAlertState"
+
+[[migrations]]
+tag = "v1-alert-state"
+new_sqlite_classes = ["ScannerAlertState"]

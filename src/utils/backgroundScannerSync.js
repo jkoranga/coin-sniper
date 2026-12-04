@@ -58,7 +58,7 @@ async function sendBackgroundSettings(firebaseUser, settings) {
         const ms = { '15s':15000, '30s':30000, '1m':60000, '3m':180000, '5m':300000, '15m':900000, '30m':1800000, '1h':3600000, '4h':14400000, '1d':86400000 }
         return [tf, ms[value] || 180000]
       })),
-      updatedAt: Date.now(),
+      patternsUpdatedAt: settings._customPatternsAt || 0,
     }
 
     const response = await fetch(`${WORKER_URL}/sync`, {

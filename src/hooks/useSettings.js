@@ -149,12 +149,20 @@ export function useSettings(firebaseUser) {
     if (!firebaseUser || !cloudSynced) return
     const patternsChanged = lastBackgroundPatterns.current !== settings.customPatterns
     lastBackgroundPatterns.current = settings.customPatterns
-    if (patternsChanged) {
-      syncBackgroundScanner(firebaseUser, settings)
-      return
+    let cancelled = false
+    let timer
+    async function sync(attempt = 0) {
+      const saved = await syncBackgroundScanner(firebaseUser, settings)
+      if (!cancelled && !saved && attempt < 2) {
+        timer = setTimeout(() => sync(attempt + 1), 2000 * (attempt + 1))
+      }
     }
-    const timer = setTimeout(() => syncBackgroundScanner(firebaseUser, settings), 1200)
-    return () => clearTimeout(timer)
+    if (patternsChanged) sync()
+    else timer = setTimeout(sync, 1200)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
   }, [firebaseUser, cloudSynced, settings])
 
   // ── Direct cloud save (no debounce) ───────────────────────
