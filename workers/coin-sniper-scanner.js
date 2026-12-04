@@ -98,10 +98,6 @@ function activePatternsFor(config, tf) {
     (!(mode === "bull" || mode === "bear") || pattern.side === mode)
   );
 }
-function allowsPatternAlert(config, alert, patternId = alert.scannerId) {
-  return config?.enabled === true && !!patternId &&
-    activePatternsFor(config, alert.timeframe).some(pattern => pattern.id === patternId && pattern.side === alert.side);
-}
 function symbolListFor(config, mode, allSymbols) {
   if (mode === "custom") {
     const bySymbol = new Map(allSymbols.map(s => [s.symbol, s]));
@@ -149,6 +145,7 @@ async function getFcmAccessToken(env) {
     { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
   const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned));
   const response = await fetch(account.token_uri || "https://oauth2.googleapis.com/token", {
+    signal: AbortSignal.timeout(5000),
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
@@ -167,6 +164,7 @@ async function sendWebPush(projectId, token, alert, env) {
   const body = alert.scannerName + "\n24h " + (alert.dailyChangePct == null ? "—" : alert.dailyChangePct.toFixed(2) + "%") +
     " · 1h " + (alert.hourlyChangePct == null ? "—" : alert.hourlyChangePct.toFixed(2) + "%");
   const response = await fetch("https://fcm.googleapis.com/v1/projects/" + projectId + "/messages:send", {
+    signal: AbortSignal.timeout(5000),
     method: "POST", headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
     body: JSON.stringify({ message: {
       token,
@@ -181,6 +179,7 @@ async function sendWebPush(projectId, token, alert, env) {
 }
 async function sendTelegram(token, chatId, message) {
   const response = await fetch("https://api.telegram.org/bot" + token + "/sendMessage", {
+    signal: AbortSignal.timeout(5000),
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -194,13 +193,117 @@ async function sendTelegram(token, chatId, message) {
   const result = await response.json();
   if (!result.ok) throw new Error("Telegram rejected the message");
 }
-async function enqueuePendingChannel(env, config, alert, dedupKey, cooldownMs, channel) {
+function alertState(env, uid) {
+  const object = env.ALERT_STATE.get(env.ALERT_STATE.idFromName(uid));
+  async function call(path, body) {
+    const response = await object.fetch("https://alert-state/" + path, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error("Alert state " + path + " failed: " + response.status);
+    return response.json();
+  }
+  return {
+    getConfig: uid => call("config", { uid }),
+    save: config => call("save", config),
+    deliver: (uid, alert, dedupKey, channel) => call("deliver", { uid, alert, dedupKey, channel }),
+  };
+}
+
+export class ScannerAlertState {
+  constructor(ctx, env) {
+    this.storage = ctx.storage;
+    this.env = env;
+    this.tail = Promise.resolve();
+    this.storage.sql.exec("CREATE TABLE IF NOT EXISTS cooldowns (key TEXT PRIMARY KEY, expires INTEGER NOT NULL)");
+    this.storage.sql.exec("CREATE INDEX IF NOT EXISTS cooldown_expiry ON cooldowns (expires)");
+  }
+
+  async fetch(request) {
+    const payload = await request.json();
+    const path = new URL(request.url).pathname;
+    if (path === "/config") return Response.json(await this.getConfig(payload.uid));
+    if (path !== "/save" && path !== "/deliver") return new Response(null, { status: 404 });
+
+    // Keep saves and provider calls ordered even when a provider request awaits the network.
+    const operation = this.tail.then(() => path === "/save" ? this.save(payload) : this.deliver(payload));
+    this.tail = operation.catch(() => {});
+    try {
+      return Response.json(await operation);
+    } catch (error) {
+      console.error("[CoinSniper] Alert state operation failed:", error?.message || error);
+      return Response.json({ ok: false }, { status: 503 });
+    }
+  }
+
+  async getConfig(uid) {
+    const config = await this.storage.get("config");
+    return config ?? await this.env.SCANNER_KV.get("cfg:" + uid, "json");
+  }
+
+  async save(config) {
+    const previous = await this.getConfig(config.uid);
+    if (previous?.patternsUpdatedAt > config.patternsUpdatedAt) {
+      config.patterns = previous.patterns;
+      config.timeframes = previous.timeframes;
+    }
+    const oldPatterns = new Map((previous?.patterns || []).map(pattern => [pattern.id, pattern]));
+    config.patterns = config.patterns.map(pattern => {
+      const { version: _, ...definition } = pattern;
+      const { version, ...oldDefinition } = oldPatterns.get(pattern.id) ?? {};
+      return {
+        ...definition,
+        version: JSON.stringify(definition) === JSON.stringify(oldDefinition) ? version ?? null : crypto.randomUUID(),
+      };
+    });
+    config.enabled = Boolean((config.telegram || config.pushToken) && config.timeframes.length);
+    config.patternsUpdatedAt = Math.max(previous?.patternsUpdatedAt || 0, config.patternsUpdatedAt);
+    // Existing KV keys remain discoverable and serve as the migration source.
+    // New accounts need a discovery key before saving their first configuration.
+    const index = "cfg:" + config.uid;
+    if (!previous) await this.env.SCANNER_KV.put(index, "{}");
+    await this.storage.put("config", config);
+    return { enabled: config.enabled, timeframes: config.timeframes, patternCount: config.patterns.length };
+  }
+
+  async deliver({ uid, alert, dedupKey, channel }) {
+    const config = await this.getConfig(uid);
+    if (!config?.enabled) return false;
+    const pattern = activePatternsFor(config, alert.timeframe).find(candidate =>
+      candidate.id === alert.scannerId && candidate.side === alert.side
+    );
+    if (!pattern || (pattern.version ?? null) !== (alert.patternVersion ?? null)) return false;
+    const credential = channel === "telegram" ? config.telegram : config.pushToken;
+    if (!credential) return false;
+
+    const key = channel === "telegram" ? dedupKey : "dedup:push:" + dedupKey.slice("dedup:".length);
+    const sql = this.storage.sql;
+    const now = Date.now();
+    sql.exec("DELETE FROM cooldowns WHERE expires <= ?", now);
+    const savedExpiry = sql.exec("SELECT expires FROM cooldowns WHERE key = ?", key).toArray()[0]?.expires;
+    if ((savedExpiry ?? Number(await this.env.SCANNER_KV.get(key) || 0)) > now) return false;
+
+    if (channel === "telegram") {
+      const telegram = await decryptTelegram(credential, this.env);
+      await sendTelegram(telegram.token, telegram.chatId, buildTelegramMsg(alert));
+    } else {
+      const token = await decryptPushToken(credential, this.env);
+      const account = getFirebaseServiceAccount(this.env);
+      await sendWebPush(account.project_id || "signal-engines", token, alert, this.env);
+    }
+    const cooldownMs = config.dedupMsByTf?.[alert.timeframe] || 180000;
+    sql.exec("INSERT OR REPLACE INTO cooldowns (key, expires) VALUES (?, ?)", key, Date.now() + cooldownMs);
+    return true;
+  }
+}
+
+async function enqueuePendingChannel(env, config, alert, dedupKey, channel) {
   const key = "pending-alert:" + dedupKey;
   let item;
   try { item = JSON.parse(await env.SCANNER_KV.get(key) || "null"); } catch { item = null; }
-  if (!item) {
+  if (!item || (item.alert?.patternVersion ?? null) !== (alert.patternVersion ?? null)) {
     item = {
-      uid: config.uid, alert, dedupKey, cooldownMs,
+      uid: config.uid, alert, dedupKey,
       telegramPending: false, pushPending: false,
       attempts: { telegram: 0, push: 0 },
       nextAttemptAt: Date.now(),
@@ -225,10 +328,9 @@ async function processPendingAlerts(env) {
       continue;
     }
     if (Number(item.nextAttemptAt || 0) > now) continue;
-    const config = JSON.parse(await env.SCANNER_KV.get("cfg:" + item.uid) || "null");
     // Older queued alerts stored the pattern ID only in the dedup key.
     const patternId = item.alert?.scannerId ?? item.dedupKey?.split(":").slice(4, -1).join(":");
-    if (!item.alert || !allowsPatternAlert(config, item.alert, patternId)) {
+    if (!item.alert || !patternId) {
       await env.SCANNER_KV.delete(entry.name);
       continue;
     }
@@ -236,25 +338,12 @@ async function processPendingAlerts(env) {
     for (const channel of ["telegram", "push"]) {
       const pendingField = channel === "telegram" ? "telegramPending" : "pushPending";
       if (!item[pendingField]) continue;
-      if (channel === "telegram" && !config.telegram) { item[pendingField] = false; continue; }
-      if (channel === "push" && !config.pushToken) { item[pendingField] = false; continue; }
       try {
-        if (channel === "telegram") {
-          const telegram = await decryptTelegram(config.telegram, env);
-          await sendTelegram(telegram.token, telegram.chatId, buildTelegramMsg(item.alert));
-        } else {
-          const token = await decryptPushToken(config.pushToken, env);
-          const account = getFirebaseServiceAccount(env);
-          await sendWebPush(account.project_id || "signal-engines", token, item.alert, env);
-        }
-        const dedup = channel === "telegram"
-          ? item.dedupKey
-          : "dedup:push:" + item.dedupKey.slice("dedup:".length);
-        await env.SCANNER_KV.put(dedup, String(Date.now() + item.cooldownMs), {
-          expirationTtl: Math.max(60, Math.ceil(item.cooldownMs / 1000)),
-        });
+        const result = await alertState(env, item.uid).deliver(
+          item.uid, { ...item.alert, scannerId: patternId }, item.dedupKey, channel
+        );
         item[pendingField] = false;
-        delivered = true;
+        if (result) delivered = true;
       } catch (error) {
         item.attempts = item.attempts || { telegram: 0, push: 0 };
         item.attempts[channel] = (item.attempts[channel] || 0) + 1;
@@ -310,6 +399,7 @@ async function handleSync(request, env) {
   const config = {
     uid,
     enabled: (telegramReady || pushReady) && timeframes.length > 0,
+    patternsUpdatedAt: Number.isFinite(payload.patternsUpdatedAt) ? payload.patternsUpdatedAt : 0,
     patterns: safePatterns,
     timeframes,
     scanModeByTf: Object.fromEntries(ALLOWED_TFS.map(tf => [
@@ -334,20 +424,19 @@ async function handleSync(request, env) {
     pushToken,
     updatedAt: Date.now(),
   };
-  await env.SCANNER_KV.put("cfg:" + uid, JSON.stringify(config));
+  const saved = await alertState(env, uid).save(config);
   return json({
     ok: true,
-    enabled: config.enabled,
-    activeTimeframes: timeframes,
-    activePatterns: safePatterns.length,
+    enabled: saved.enabled,
+    activeTimeframes: saved.timeframes,
+    activePatterns: saved.patternCount,
   });
 }
 async function handleTestPush(request, env) {
   const uid = await authenticate(request);
   if (!uid) return json({ ok: false, error: "Authentication required" }, 401);
-  const raw = await env.SCANNER_KV.get("cfg:" + uid);
-  if (!raw) return json({ ok: false, error: "No synced settings found for this account" }, 404);
-  const config = JSON.parse(raw);
+  const config = await alertState(env, uid).getConfig(uid);
+  if (!config) return json({ ok: false, error: "No synced settings found for this account" }, 404);
   if (!config.pushToken) return json({ ok: false, error: "No Web Push token saved. Turn Web Push OFF then ON in Preview Settings." }, 404);
   try {
     const token = await decryptPushToken(config.pushToken, env);
@@ -369,12 +458,13 @@ async function loadConfigs(env) {
   do {
     const page = await env.SCANNER_KV.list({ prefix: "cfg:", limit: 1000, cursor });
     for (const key of page.keys) {
-      const raw = await env.SCANNER_KV.get(key.name);
-      if (!raw) continue;
+      const uid = key.name.slice("cfg:".length);
       try {
-        const config = JSON.parse(raw);
-        if (config.enabled && (config.telegram || config.pushToken) && config.timeframes?.length) configs.push(config);
-      } catch {}
+        const config = await alertState(env, uid).getConfig(uid);
+        if (config?.enabled && (config.telegram || config.pushToken) && config.timeframes?.length) configs.push(config);
+      } catch (error) {
+        console.error("[CoinSniper] Could not load scanner settings:", error?.message || error);
+      }
     }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
@@ -443,15 +533,16 @@ function requiredHtf(tasks) {
   return [...needed.values()];
 }
 async function scanCron(env) {
+  let alertsSent = await processPendingAlerts(env);
   const configs = await loadConfigs(env);
-  if (!configs.length) return { users: 0, tasks: 0, alerts: 0 };
+  if (!configs.length) return { users: 0, tasks: 0, alerts: alertsSent };
 
   const tickerResult = await fetchDeltaSymbols();
   const allSymbols = tickerResult.symbols || [];
-  if (!allSymbols.length) return { users: configs.length, tasks: 0, alerts: 0, error: "No market symbols" };
+  if (!allSymbols.length) return { users: configs.length, tasks: 0, alerts: alertsSent, error: "No market symbols" };
 
   const allTasks = interleaveAndMerge(configs, allSymbols);
-  if (!allTasks.length) return { users: configs.length, tasks: 0, alerts: 0 };
+  if (!allTasks.length) return { users: configs.length, tasks: 0, alerts: alertsSent };
 
   const rawCursor = Number(await env.SCANNER_KV.get("scheduler:cursor") || 0);
   const cursor = Number.isFinite(rawCursor) ? rawCursor % allTasks.length : 0;
@@ -471,7 +562,7 @@ async function scanCron(env) {
   }
   if (!selected.length) {
     console.warn("[CoinSniper] No tasks fit the configured fetch budget.");
-    return { users: configs.length, tasks: 0, alerts: 0 };
+    return { users: configs.length, tasks: 0, alerts: alertsSent };
   }
   await env.SCANNER_KV.put("scheduler:cursor", String((cursor + selected.length) % allTasks.length));
 
@@ -506,7 +597,7 @@ async function scanCron(env) {
     if (candles?.length >= 10) candleMap.set(task.key, candles);
   }));
 
-  let alertsSent = await processPendingAlerts(env);
+
   const sentThisRun = new Set();
   for (const task of selected) {
     const candles = candleMap.get(task.key);
@@ -537,7 +628,6 @@ async function scanCron(env) {
         const dedupKey = [
           "dedup", config.uid, task.symbol, task.timeframe, pattern.id, pattern.side,
         ].join(":");
-        const cooldownMs = config.dedupMsByTf?.[task.timeframe] || 180000;
         // Delivery cooldowns are checked independently for Telegram and Web Push below.
         const alertKey = dedupKey;
         if (sentThisRun.has(alertKey)) continue;
@@ -561,49 +651,24 @@ async function scanCron(env) {
           side: pattern.side,
           scannerName: pattern.name,
           scannerId: pattern.id,
+          patternVersion: pattern.version ?? null,
           dailyChangePct: Number.isFinite(Number(task.ticker?.dailyChangePct))
             ? Number(task.ticker.dailyChangePct) : null,
           hourlyChangePct,
         };
         let delivered = false;
-        if (config.telegram && !pending?.telegramPending) {
-          const expiry = Number(await env.SCANNER_KV.get(dedupKey) || 0);
-          if (!expiry || Date.now() >= expiry) {
-            try {
-              const latest = await env.SCANNER_KV.get("cfg:" + config.uid, "json");
-              if (!latest?.telegram || !allowsPatternAlert(latest, alert)) continue;
-              const telegram = await decryptTelegram(latest.telegram, env);
-              await sendTelegram(telegram.token, telegram.chatId, buildTelegramMsg(alert));
-              await env.SCANNER_KV.put(dedupKey, String(Date.now() + cooldownMs), {
-                expirationTtl: Math.max(60, Math.ceil(cooldownMs / 1000)),
-              });
-              delivered = true;
-            } catch (error) {
-              console.error("[CoinSniper] Telegram delivery failed for user", config.uid, error?.message || error);
-              try { await enqueuePendingChannel(env, config, alert, dedupKey, cooldownMs, "telegram"); }
-              catch (queueError) { console.error("[CoinSniper] Could not queue Telegram alert:", queueError?.message || queueError); }
-            }
-          }
-        }
-        if (config.pushToken && !pending?.pushPending) {
-          const pushDedupKey = "dedup:push:" + config.uid + ":" + task.symbol + ":" + task.timeframe + ":" + pattern.id + ":" + pattern.side;
-          const pushExpiry = Number(await env.SCANNER_KV.get(pushDedupKey) || 0);
-          if (!pushExpiry || Date.now() >= pushExpiry) {
-            try {
-              const latest = await env.SCANNER_KV.get("cfg:" + config.uid, "json");
-              if (!latest?.pushToken || !allowsPatternAlert(latest, alert)) continue;
-              const token = await decryptPushToken(latest.pushToken, env);
-              const account = getFirebaseServiceAccount(env);
-              await sendWebPush(account.project_id || "signal-engines", token, alert, env);
-              await env.SCANNER_KV.put(pushDedupKey, String(Date.now() + cooldownMs), {
-                expirationTtl: Math.max(60, Math.ceil(cooldownMs / 1000)),
-              });
-              delivered = true;
-            } catch (error) {
-              console.error("[CoinSniper] Web Push delivery failed for user", config.uid, error?.message || error);
-              try { await enqueuePendingChannel(env, config, alert, dedupKey, cooldownMs, "push"); }
-              catch (queueError) { console.error("[CoinSniper] Could not queue Web Push alert:", queueError?.message || queueError); }
-            }
+        for (const channel of ["telegram", "push"]) {
+          const pendingField = channel === "telegram" ? "telegramPending" : "pushPending";
+          const configured = channel === "telegram" ? config.telegram : config.pushToken;
+          const matchingRetry = pending?.[pendingField] &&
+            (pending.alert?.patternVersion ?? null) === alert.patternVersion;
+          if (!configured || matchingRetry) continue;
+          try {
+            if (await alertState(env, config.uid).deliver(config.uid, alert, dedupKey, channel)) delivered = true;
+          } catch (error) {
+            console.error("[CoinSniper] " + channel + " delivery failed for user", config.uid, error?.message || error);
+            try { await enqueuePendingChannel(env, config, alert, dedupKey, channel); }
+            catch (queueError) { console.error("[CoinSniper] Could not queue alert:", queueError?.message || queueError); }
           }
         }
         if (delivered) alertsSent++;

@@ -8,3 +8,11 @@ workers_dev = true
 [[kv_namespaces]]
 binding = "SCANNER_KV"
 id = "302bb9e767df4cdca2f0322c99d8ebb7"
+
+[[durable_objects.bindings]]
+name = "ALERT_STATE"
+class_name = "ScannerAlertState"
+
+[[migrations]]
+tag = "v1-alert-state"
+new_sqlite_classes = ["ScannerAlertState"]
