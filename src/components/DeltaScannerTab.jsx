@@ -519,8 +519,31 @@ function ResultChart({ alert }) {
   )
 }
 
-function DetailSheet({ alert: a, onClose }) {
+function DetailSheet({ alert: a, onClose, onSwipe }) {
   const cardRef = useRef(null)
+  const swipeStart = useRef(null)
+  const resultId = a ? deltaResultKey(a) : null
+  useEffect(() => {
+    if (cardRef.current) cardRef.current.scrollTop = 0
+  }, [resultId])
+
+  function startSwipe(event) {
+    swipeStart.current = null
+    if (event.pointerType !== 'touch' || !event.isPrimary ||
+        event.target.closest?.('button, a, input, select, textarea')) return
+    swipeStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
+  }
+
+  function finishSwipe(event) {
+    const start = swipeStart.current
+    swipeStart.current = null
+    if (start?.id !== event.pointerId) return
+    const horizontal = event.clientX - start.x
+    const vertical = event.clientY - start.y
+    if (Math.abs(horizontal) >= 48 && Math.abs(horizontal) > Math.abs(vertical) * 1.5) {
+      onSwipe(horizontal < 0 ? 1 : -1)
+    }
+  }
   useEffect(() => {
     if (!a) return
     const fn = e => e.key === 'Escape' && onClose()
@@ -549,7 +572,11 @@ function DetailSheet({ alert: a, onClose }) {
   return (
     <>
       <div onClick={onClose} style={{position:'fixed', inset:0, zIndex:499, background:'rgba(0,0,0,0.72)', backdropFilter:'blur(5px)'}}/>
-      <div ref={cardRef} style={{
+      <div ref={cardRef}
+        onPointerDown={startSwipe} onPointerUp={finishSwipe}
+        onPointerCancel={() => { swipeStart.current = null }}
+        style={{
+        touchAction: 'pan-y pinch-zoom',
         position:'fixed', bottom:0, left:0, right:0, zIndex:500,
         background:'var(--bg1)', borderRadius:'22px 22px 0 0',
         border:`1px solid ${bd}`, maxHeight:'88vh', overflow:'auto', paddingBottom:44,
@@ -1363,14 +1390,23 @@ export default function DeltaScannerTab({
 
   const bull = filteredAlerts.filter(a => a.side === 'bull').length
   const bear = filteredAlerts.filter(a => a.side === 'bear').length
-  const displayed = filteredAlerts.filter(a => resultFilter === 'all' ? true : a.side === resultFilter).length
+  const visibleAlerts = resultFilter === 'all' ? filteredAlerts : filteredAlerts.filter(a => a.side === resultFilter)
+  const displayed = visibleAlerts.length
+
+  function swipeResult(direction) {
+    setSelected(current => {
+      if (!current) return current
+      const index = visibleAlerts.findIndex(alert => deltaResultKey(alert) === deltaResultKey(current))
+      return index < 0 ? current : visibleAlerts[index + direction] ?? current
+    })
+  }
 
   const tabColor = DC // Delta orange for all TF tabs
 
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
     <div style={{ paddingBottom: 4 }}>
-      <DetailSheet alert={selected} onClose={() => setSelected(null)}/>
+      <DetailSheet alert={selected} onClose={() => setSelected(null)} onSwipe={swipeResult}/>
 
       {/* No-pattern modal */}
       {noPatWarn && (
@@ -2004,9 +2040,9 @@ export default function DeltaScannerTab({
 
       <div style={{display:'flex', flexDirection:'column', gap:viewMode==='cards'?10:5}}>
         {viewMode === 'list'
-          ? filteredAlerts.map(a => <AlertRow key={a.id} a={a} resultFilter={resultFilter}
+          ? visibleAlerts.map(a => <AlertRow key={a.id} a={a} resultFilter={resultFilter}
               onDismiss={() => setAlerts(p => p.filter(x => x.id !== a.id))} onTap={setSelected}/>)
-          : filteredAlerts.map(a => <AlertCard key={a.id} a={a} resultFilter={resultFilter}
+          : visibleAlerts.map(a => <AlertCard key={a.id} a={a} resultFilter={resultFilter}
               onDismiss={() => setAlerts(p => p.filter(x => x.id !== a.id))} onTap={setSelected}/>)
         }
       </div>
