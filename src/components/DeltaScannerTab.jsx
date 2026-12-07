@@ -169,7 +169,7 @@ function ScreenshotButton({ cardRef, alert, size, fullPanel = false }) {
         scale: Math.min(window.devicePixelRatio || 1, 2),
         onclone: (_, clone) => {
           if (!fullPanel) return
-          Object.assign(clone.style, { top: '0', bottom: 'auto', maxHeight: 'none', overflow: 'visible' })
+          Object.assign(clone.style, { top: '0', bottom: 'auto', minHeight: '0', maxHeight: 'none', overflow: 'visible' })
         },
       })
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
@@ -253,7 +253,6 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
   if (resultFilter === 'bull' && !isBull) return null
   if (resultFilter === 'bear' && isBull) return null
   const col = isBull ? GR : RD, bd = isBull ? 'rgba(0,200,100,0.4)' : 'rgba(255,60,80,0.4)', bg = isBull ? 'rgba(0,230,118,0.07)' : 'rgba(255,60,80,0.07)'
-  const base = a.symbol.replace('USDT','')
   return (
     <div ref={cardRef} onClick={() => onTap(a)} style={{
       borderRadius:13, border:`2px solid ${bd}`, background:bg, padding:'13px',
@@ -266,7 +265,7 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
             <span style={{fontSize:17,fontWeight:900,color:col,lineHeight:1.2}}>{a.scannerName}</span>
             <span style={{fontSize:10,fontWeight:900,padding:'4px 10px',borderRadius:8,background:isBull?'rgba(0,230,118,.12)':'rgba(255,60,80,.12)',color:col,border:`1px solid ${col}66`}}>{isBull?'BULL':'BEAR'}</span>
           </div>
-          <div style={{fontSize:11,color:'var(--text3)',fontFamily:'var(--mono)',marginTop:3}}>{base}/USDT · {a.timeframe} · {timeSince(a.time)}</div>
+          <div style={{fontSize:11,color:'var(--text3)',fontFamily:'var(--mono)',marginTop:3}}><strong style={{fontSize:13, fontWeight:900, color:'var(--accent)'}}>{a.symbol}</strong> · {a.timeframe} · {timeSince(a.time)}</div>
         </div>
         <div className="result-card-actions">
           <TvIcon symbol={a.symbol} timeframe={a.timeframe} sz={30}/>
@@ -579,7 +578,7 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
         touchAction: 'pan-y pinch-zoom',
         position:'fixed', bottom:0, left:0, right:0, zIndex:500,
         background:'var(--bg1)', borderRadius:'22px 22px 0 0',
-        border:`1px solid ${bd}`, maxHeight:'88vh', overflow:'auto', paddingBottom:44,
+        border:`1px solid ${bd}`, minHeight:'min(92dvh, 100dvh - env(safe-area-inset-top, 0px) - 12px)', maxHeight:'min(98dvh, 100dvh - env(safe-area-inset-top, 0px) - 12px)', overflow:'auto', paddingBottom:44,
       }}>
         <div style={{width:38, height:4, borderRadius:2, background:'var(--border2)', margin:'12px auto 0'}}/>
         <div style={{padding:'14px 16px 0'}}>
@@ -597,7 +596,7 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
             }}>{isBull?'BULL':'BEAR'}</span>
               </div>
               <div style={{fontSize:11, fontFamily:'var(--mono)', color:'var(--text3)', marginTop:3}}>
-                {a.symbol} · {a.timeframe} · {timeSince(a.time)}
+                <strong style={{fontSize:15, fontWeight:900, color:'var(--accent)'}}>{a.symbol}</strong> · {a.timeframe} · {timeSince(a.time)}
               </div>
             </div>
             <div className="result-card-actions">
