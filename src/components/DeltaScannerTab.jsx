@@ -169,7 +169,7 @@ function ScreenshotButton({ cardRef, alert, size, fullPanel = false }) {
         scale: Math.min(window.devicePixelRatio || 1, 2),
         onclone: (_, clone) => {
           if (!fullPanel) return
-          Object.assign(clone.style, { top: '0', bottom: 'auto', minHeight: '0', maxHeight: 'none', overflow: 'visible' })
+          Object.assign(clone.style, { top: '0', bottom: 'auto', maxHeight: 'none', overflow: 'visible' })
         },
       })
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
@@ -300,10 +300,10 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
 }
 
 // ── Mini candle chart with EMA overlay + RSI panel ────────────────────────────
-function MiniCandleChart({ candles, timeframe = '15m' }) {
+function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210 }) {
   if (!candles || candles.length < 2) return null
 
-  const W = 420, CH = 210, RH = 78, PAD = 9, GAP = 9
+  const W = 420, CH = candleHeight, RH = 78, PAD = 9, GAP = 9
   const TH = CH + GAP + RH  // total height
 
   // ── Candle chart ────────────────────────────────────────────────────────────
@@ -507,7 +507,7 @@ function ResultChart({ alert }) {
           ))}
         </div>
       )}
-      {candles ? <MiniCandleChart candles={candles} timeframe={timeframe}/> : (
+      {candles ? <MiniCandleChart candles={candles} timeframe={timeframe} candleHeight={420}/> : (
         <div role="status" style={{padding:12, color:'var(--text2)', fontSize:12}}>
           {failedTimeframe === timeframe ? (
             <>Chart data unavailable. <button type="button" className="btn-small" onClick={() => setFailedTimeframe(null)}>Retry</button></>
@@ -578,7 +578,7 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
         touchAction: 'pan-y pinch-zoom',
         position:'fixed', bottom:0, left:0, right:0, zIndex:500,
         background:'var(--bg1)', borderRadius:'22px 22px 0 0',
-        border:`1px solid ${bd}`, minHeight:'min(92dvh, 100dvh - env(safe-area-inset-top, 0px) - 12px)', maxHeight:'min(98dvh, 100dvh - env(safe-area-inset-top, 0px) - 12px)', overflow:'auto', paddingBottom:44,
+        border:`1px solid ${bd}`, maxHeight:'88vh', overflow:'auto', paddingBottom:44,
       }}>
         <div style={{width:38, height:4, borderRadius:2, background:'var(--border2)', margin:'12px auto 0'}}/>
         <div style={{padding:'14px 16px 0'}}>
