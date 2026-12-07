@@ -521,9 +521,20 @@ function ResultChart({ alert }) {
 function DetailSheet({ alert: a, onClose, onSwipe }) {
   const cardRef = useRef(null)
   const swipeStart = useRef(null)
+  const swipeDirection = useRef(0)
   const resultId = a ? deltaResultKey(a) : null
   useEffect(() => {
-    if (cardRef.current) cardRef.current.scrollTop = 0
+    const card = cardRef.current
+    const direction = swipeDirection.current
+    swipeDirection.current = 0
+    if (!card) return
+    card.scrollTop = 0
+    if (!direction || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const animation = card.animate([
+      { transform: `translateX(${direction * 48}px)`, opacity: 0.65 },
+      { transform: 'translateX(0)', opacity: 1 },
+    ], { duration: 210, easing: 'ease-out' })
+    return () => animation.cancel()
   }, [resultId])
 
   function startSwipe(event) {
@@ -540,7 +551,8 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
     const horizontal = event.clientX - start.x
     const vertical = event.clientY - start.y
     if (Math.abs(horizontal) >= 48 && Math.abs(horizontal) > Math.abs(vertical) * 1.5) {
-      onSwipe(horizontal < 0 ? 1 : -1)
+      const direction = horizontal < 0 ? 1 : -1
+      if (onSwipe(direction)) swipeDirection.current = direction
     }
   }
   useEffect(() => {
@@ -1393,11 +1405,12 @@ export default function DeltaScannerTab({
   const displayed = visibleAlerts.length
 
   function swipeResult(direction) {
-    setSelected(current => {
-      if (!current) return current
-      const index = visibleAlerts.findIndex(alert => deltaResultKey(alert) === deltaResultKey(current))
-      return index < 0 ? current : visibleAlerts[index + direction] ?? current
-    })
+    if (!selected) return false
+    const index = visibleAlerts.findIndex(alert => deltaResultKey(alert) === deltaResultKey(selected))
+    const next = index < 0 ? null : visibleAlerts[index + direction]
+    if (!next) return false
+    setSelected(next)
+    return true
   }
 
   const tabColor = DC // Delta orange for all TF tabs
