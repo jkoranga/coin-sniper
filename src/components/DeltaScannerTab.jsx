@@ -253,7 +253,6 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
   if (resultFilter === 'bull' && !isBull) return null
   if (resultFilter === 'bear' && isBull) return null
   const col = isBull ? GR : RD, bd = isBull ? 'rgba(0,200,100,0.4)' : 'rgba(255,60,80,0.4)', bg = isBull ? 'rgba(0,230,118,0.07)' : 'rgba(255,60,80,0.07)'
-  const base = a.symbol.replace('USDT','')
   return (
     <div ref={cardRef} onClick={() => onTap(a)} style={{
       borderRadius:13, border:`2px solid ${bd}`, background:bg, padding:'13px',
@@ -266,7 +265,7 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
             <span style={{fontSize:17,fontWeight:900,color:col,lineHeight:1.2}}>{a.scannerName}</span>
             <span style={{fontSize:10,fontWeight:900,padding:'4px 10px',borderRadius:8,background:isBull?'rgba(0,230,118,.12)':'rgba(255,60,80,.12)',color:col,border:`1px solid ${col}66`}}>{isBull?'BULL':'BEAR'}</span>
           </div>
-          <div style={{fontSize:11,color:'var(--text3)',fontFamily:'var(--mono)',marginTop:3}}>{base}/USDT · {a.timeframe} · {timeSince(a.time)}</div>
+          <div style={{fontSize:11,color:'var(--text3)',fontFamily:'var(--mono)',marginTop:3}}><strong style={{fontSize:13, fontWeight:900, color:'var(--accent)'}}>{a.symbol}</strong> · {a.timeframe} · {timeSince(a.time)}</div>
         </div>
         <div className="result-card-actions">
           <TvIcon symbol={a.symbol} timeframe={a.timeframe} sz={30}/>
@@ -301,10 +300,10 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
 }
 
 // ── Mini candle chart with EMA overlay + RSI panel ────────────────────────────
-function MiniCandleChart({ candles, timeframe = '15m' }) {
+function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210 }) {
   if (!candles || candles.length < 2) return null
 
-  const W = 420, CH = 210, RH = 78, PAD = 9, GAP = 9
+  const W = 420, CH = candleHeight, RH = 78, PAD = 9, GAP = 9
   const TH = CH + GAP + RH  // total height
 
   // ── Candle chart ────────────────────────────────────────────────────────────
@@ -508,7 +507,7 @@ function ResultChart({ alert }) {
           ))}
         </div>
       )}
-      {candles ? <MiniCandleChart candles={candles} timeframe={timeframe}/> : (
+      {candles ? <MiniCandleChart candles={candles} timeframe={timeframe} candleHeight={420}/> : (
         <div role="status" style={{padding:12, color:'var(--text2)', fontSize:12}}>
           {failedTimeframe === timeframe ? (
             <>Chart data unavailable. <button type="button" className="btn-small" onClick={() => setFailedTimeframe(null)}>Retry</button></>
@@ -522,9 +521,20 @@ function ResultChart({ alert }) {
 function DetailSheet({ alert: a, onClose, onSwipe }) {
   const cardRef = useRef(null)
   const swipeStart = useRef(null)
+  const swipeDirection = useRef(0)
   const resultId = a ? deltaResultKey(a) : null
   useEffect(() => {
-    if (cardRef.current) cardRef.current.scrollTop = 0
+    const card = cardRef.current
+    const direction = swipeDirection.current
+    swipeDirection.current = 0
+    if (!card) return
+    card.scrollTop = 0
+    if (!direction || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const animation = card.animate([
+      { transform: `translateX(${direction * 48}px)`, opacity: 0.65 },
+      { transform: 'translateX(0)', opacity: 1 },
+    ], { duration: 210, easing: 'ease-out' })
+    return () => animation.cancel()
   }, [resultId])
 
   function startSwipe(event) {
@@ -541,7 +551,8 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
     const horizontal = event.clientX - start.x
     const vertical = event.clientY - start.y
     if (Math.abs(horizontal) >= 48 && Math.abs(horizontal) > Math.abs(vertical) * 1.5) {
-      onSwipe(horizontal < 0 ? 1 : -1)
+      const direction = horizontal < 0 ? 1 : -1
+      if (onSwipe(direction)) swipeDirection.current = direction
     }
   }
   useEffect(() => {
@@ -597,7 +608,7 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
             }}>{isBull?'BULL':'BEAR'}</span>
               </div>
               <div style={{fontSize:11, fontFamily:'var(--mono)', color:'var(--text3)', marginTop:3}}>
-                {a.symbol} · {a.timeframe} · {timeSince(a.time)}
+                <strong style={{fontSize:15, fontWeight:900, color:'var(--accent)'}}>{a.symbol}</strong> · {a.timeframe} · {timeSince(a.time)}
               </div>
             </div>
             <div className="result-card-actions">
@@ -1394,11 +1405,12 @@ export default function DeltaScannerTab({
   const displayed = visibleAlerts.length
 
   function swipeResult(direction) {
-    setSelected(current => {
-      if (!current) return current
-      const index = visibleAlerts.findIndex(alert => deltaResultKey(alert) === deltaResultKey(current))
-      return index < 0 ? current : visibleAlerts[index + direction] ?? current
-    })
+    if (!selected) return false
+    const index = visibleAlerts.findIndex(alert => deltaResultKey(alert) === deltaResultKey(selected))
+    const next = index < 0 ? null : visibleAlerts[index + direction]
+    if (!next) return false
+    setSelected(next)
+    return true
   }
 
   const tabColor = DC // Delta orange for all TF tabs
