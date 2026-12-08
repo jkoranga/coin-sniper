@@ -277,7 +277,7 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
       {a.details?.run?.length >= 2 && (
         <div style={{marginBottom:9}}>
           <div style={{fontSize:10,fontFamily:'var(--mono)',letterSpacing:'.12em',color:'var(--text3)',marginBottom:6}}>CANDLE CHART</div>
-          <MiniCandleChart candles={a.details.run} timeframe={a.details.chartTimeframe || a.timeframe}/>
+          <MiniCandleChart candles={a.details.run} timeframe={a.details.chartTimeframe || a.timeframe} alert={a}/>
         </div>
       )}
       <div className="result-card-stats">
@@ -299,18 +299,46 @@ function AlertCard({ a, onDismiss, onTap, resultFilter }) {
   )
 }
 
+const MAX_SIGNAL_MARKERS = 12
+
+function signalMarkers(alert) {
+  if (alert.markers?.length) return alert.markers
+  const time = Number(alert.firstSeen ?? alert.time)
+  return Number.isFinite(time) && time > 0 ? [{ time, number: 1 }] : []
+}
+
+function chartSignalMarkers(candles, timeframe, alert) {
+  if (!alert) return []
+  const duration = intervalToMs(timeframe === 'Day' ? '1d' : timeframe)
+  const byCandle = new Map()
+  for (const { time, number } of signalMarkers(alert)) {
+    const index = candles.findIndex(candle => time >= Number(candle.time) && time < Number(candle.time) + duration)
+    if (index < 0) continue
+    const numbers = byCandle.get(index) ?? []
+    numbers.push(number)
+    byCandle.set(index, numbers)
+  }
+  const sell = alert.side === 'bear'
+  const sourceTf = ['1d', 'Day'].includes(alert.timeframe) ? 'D' : alert.timeframe
+  return [...byCandle].map(([index, numbers]) => ({
+    index, sell, label: `${sell ? 'SELL' : 'BUY'} ${numbers.join('/')} · ${sourceTf}`,
+  }))
+}
+
 // ── Mini candle chart with EMA overlay + RSI panel ────────────────────────────
-function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210 }) {
+function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert }) {
   if (!candles || candles.length < 2) return null
 
   const W = 420, CH = candleHeight, RH = 78, PAD = 9, GAP = 9
-  const TH = CH + GAP + RH  // total height
+  const markers = chartSignalMarkers(candles, timeframe, alert)
+  const markerPadding = markers.length ? 26 : 0
+  const TH = CH + GAP + RH
 
   // ── Candle chart ────────────────────────────────────────────────────────────
   const minP = Math.min(...candles.map(c => c.low))
   const maxP = Math.max(...candles.map(c => c.high))
   const rng  = maxP - minP || 1
-  const toY  = p => PAD + (1 - (p - minP) / rng) * (CH - PAD * 2)
+  const toY  = p => PAD + markerPadding + (1 - (p - minP) / rng) * (CH - (PAD + markerPadding) * 2)
   const cw   = (W - PAD * 2) / candles.length
   const bw   = Math.max(1.5, cw * 0.68)
   const cx   = (i) => PAD + i * cw + cw / 2
@@ -421,7 +449,25 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210 }) {
             <rect x={0} y={RY0} width={W} height={RH} fill="rgba(0,0,0,0.2)"/>
             <line x1={0} y1={RY0} x2={W} y2={RY0} stroke="rgba(255,255,255,0.08)" strokeWidth={1}/>
 
-            {/* RSI zones */}
+            {markers.map(({ index, sell, label }) => {
+          const x = cx(index)
+          const y = toY(sell ? candles[index].high : candles[index].low)
+          const color = sell ? '#ff6472' : '#39f58b'
+          const labelX = Math.max(label.length * 3, Math.min(W - label.length * 3, x))
+          return (
+            <g key={index} role="img" aria-label={label}>
+              <title>{label}</title>
+              <path d={sell
+                ? `M${x - 4},${y - 11} h8 l-4,7 z`
+                : `M${x - 4},${y + 11} h8 l-4,-7 z`} fill={color}/>
+              <text x={labelX} y={y + (sell ? -14 : 21)} fill={color} stroke="#071017"
+                strokeWidth={2.5} paintOrder="stroke" textAnchor="middle" fontSize={9}
+                fontFamily="monospace" fontWeight={800}>{label}</text>
+            </g>
+          )
+        })}
+
+        {/* RSI zones */}
             {/* Overbought 70 */}
             <line x1={PAD} y1={toRY(70)} x2={W-PAD} y2={toRY(70)}
               stroke="rgba(255,71,87,0.3)" strokeWidth={0.8} strokeDasharray="3,3"/>
@@ -507,7 +553,7 @@ function ResultChart({ alert }) {
           ))}
         </div>
       )}
-      {candles ? <MiniCandleChart candles={candles} timeframe={timeframe} candleHeight={420}/> : (
+      {candles ? <MiniCandleChart candles={candles} timeframe={timeframe} candleHeight={420} alert={alert}/> : (
         <div role="status" style={{padding:12, color:'var(--text2)', fontSize:12}}>
           {failedTimeframe === timeframe ? (
             <>Chart data unavailable. <button type="button" className="btn-small" onClick={() => setFailedTimeframe(null)}>Retry</button></>
@@ -697,6 +743,8 @@ export default function DeltaScannerTab({
   const [progress,    setProgress]    = useState(0)
   const [progressSym, setProgressSym] = useState('')
   const [alerts,      setAlerts]      = useState(() => loadDeltaResults(tfProp || '15m'))
+  // Remember a failed evaluation so a later match starts a new signal episode.
+  const inactiveSignalKeys = useRef(new Set())
   const [errors,      setErrors]      = useState([])
   const [lastScan,    setLastScan]    = useState(null)
   const [scanReport,setScanReport] = useState(null)
@@ -1178,8 +1226,13 @@ export default function DeltaScannerTab({
             if (abortRef.current.signal.aborted) break
             if (!canPublishPattern(sc.id, sc.side, timeframe)) continue
             if (sc.conditions.some(cond=>cond.htfTf && !htfMap[cond.htfTf])) { missingHtf++; continue }
+            const signalKey = deltaResultKey({ symbol: sym, timeframe, scannerId: sc.id, side: sc.side })
             const result = sc.logic(candles, htfMap)
-            if (!result) continue
+            if (!result) {
+              inactiveSignalKeys.current.add(signalKey)
+              continue
+            }
+            const detectedAt = Date.now()
 
             // Signals on 1m/3m/5m all use a consistent 5m candle chart.
             // Scanner evaluation itself remains on the selected timeframe.
@@ -1207,6 +1260,7 @@ export default function DeltaScannerTab({
 
             if (abortRef.current.signal.aborted) break
             if (!canPublishPattern(sc.id, sc.side, timeframe)) continue
+            const newEpisode = inactiveSignalKeys.current.delete(signalKey)
             matched++
             const now = Date.now()
             const a = {
@@ -1222,8 +1276,13 @@ export default function DeltaScannerTab({
             setAlerts(prev => {
               const key = deltaResultKey(a)
               const existing = prev.find(x => deltaResultKey(x) === key)
+              const markers = existing ? signalMarkers(existing) : []
+              const lastMarker = markers.at(-1)
               const updated = {
                 ...a,
+                markers: !lastMarker || newEpisode
+                  ? [...markers, { time: detectedAt, number: (lastMarker?.number ?? 0) + 1 }].slice(-MAX_SIGNAL_MARKERS)
+                  : markers,
                 id: existing?.id ?? a.id,
                 firstSeen: existing?.firstSeen ?? existing?.time ?? now,
               }
