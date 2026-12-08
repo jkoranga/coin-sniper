@@ -307,11 +307,42 @@ function signalMarkers(alert) {
   return Number.isFinite(time) && time > 0 ? [{ time, number: 1 }] : []
 }
 
+// Replay only closed candles. Cross-timeframe inputs must also be closed
+// at that point, so later higher-timeframe prices cannot create past matches.
+function historicalSignalTimes(scanner, candles, htfMap, timeframe) {
+  const conditions = scanner.conditions
+  if (conditions.some(c => c.lhsField === 'change24h' || c.rhsField === 'change24h')) return []
+  const duration = intervalToMs(timeframe)
+  const otherTimeframes = [...new Set(conditions.map(c => c.htfTf).filter(tf => tf && tf !== timeframe))]
+  const first = Math.max(0, candles.length - 29)
+  const times = []
+  let wasMatching = false
+  for (let index = first; index < candles.length - 1; index++) {
+    const closeTime = Number(candles[index].time) + duration
+    if (!Number.isFinite(closeTime) || closeTime > Date.now()) continue
+    const prefix = candles.slice(0, index + 1)
+    const history = { [timeframe]: prefix }
+    for (const tf of otherTimeframes) {
+      history[tf] = (htfMap[tf] || []).filter(candle => Number(candle.time) + intervalToMs(tf) <= closeTime)
+    }
+    const matches = scanner.logic.matches(prefix, history)
+    // The first candle seeds the prior state for the visible 28-bar chart.
+    if (index > first && matches && !wasMatching) times.push(closeTime - 1)
+    wasMatching = matches
+  }
+  return times
+}
+
 function chartSignalMarkers(candles, timeframe, alert) {
   if (!alert) return []
   const duration = intervalToMs(timeframe === 'Day' ? '1d' : timeframe)
+  const live = signalMarkers(alert)
+  const sourceDuration = intervalToMs(alert.timeframe === 'Day' ? '1d' : alert.timeframe)
+  const historical = (alert.historicalSignalTimes || [])
+    .filter(time => !live.some(marker => Math.floor(marker.time / sourceDuration) === Math.floor(time / sourceDuration)))
+    .map((time, index) => ({ time, number: `H${index + 1}` }))
   const byCandle = new Map()
-  for (const { time, number } of signalMarkers(alert)) {
+  for (const { time, number } of [...historical, ...live]) {
     const index = candles.findIndex(candle => time >= Number(candle.time) && time < Number(candle.time) + duration)
     if (index < 0) continue
     const numbers = byCandle.get(index) ?? []
@@ -1269,6 +1300,7 @@ export default function DeltaScannerTab({
               scannerIcon: sc.icon, side: sc.side, details: chartDetails, volume: symVol,
               dailyChangePct: Number.isFinite(Number(symObj?.dailyChangePct)) ? Number(symObj.dailyChangePct) : null,
               hourlyChangePct,
+              historicalSignalTimes: historicalSignalTimes(sc, candles, htfMap, timeframe),
             }
 
             // Upsert one row per coin + timeframe + pattern + direction.

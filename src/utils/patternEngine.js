@@ -687,7 +687,7 @@ export function compilePattern(pattern, _htfCandlesMap) {
 
   // ── Public logic function — runs pattern + computes historical accuracy ────
   // htfCandlesMap: { '1h': candleArr, '4h': candleArr, ... } — passed from scanner
-  return function logic(candles, htfCandlesMap) {
+  function logic(candles, htfCandlesMap) {
     htfCandlesMap = htfCandlesMap || {}
     if (!evalCore(candles, htfCandlesMap)) return null
 
@@ -733,4 +733,6 @@ export function compilePattern(pattern, _htfCandlesMap) {
       accuracy,
     }
   }
+  logic.matches = (candles, htfCandlesMap) => evalCore(candles, htfCandlesMap) === true
+  return logic
 }
