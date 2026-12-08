@@ -319,9 +319,8 @@ function chartSignalMarkers(candles, timeframe, alert) {
     byCandle.set(index, numbers)
   }
   const sell = alert.side === 'bear'
-  const sourceTf = ['1d', 'Day'].includes(alert.timeframe) ? 'D' : alert.timeframe
   return [...byCandle].map(([index, numbers]) => ({
-    index, sell, label: `${sell ? 'SELL' : 'BUY'} ${numbers.join('/')} · ${sourceTf}`,
+    index, sell, label: numbers.map(number => `∆${number}`).join(' '),
   }))
 }
 
@@ -449,21 +448,17 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
             <rect x={0} y={RY0} width={W} height={RH} fill="rgba(0,0,0,0.2)"/>
             <line x1={0} y1={RY0} x2={W} y2={RY0} stroke="rgba(255,255,255,0.08)" strokeWidth={1}/>
 
-            {markers.map(({ index, sell, label }) => {
+        {markers.map(({ index, sell, label }) => {
           const x = cx(index)
-          const y = toY(sell ? candles[index].high : candles[index].low)
-          const color = sell ? '#ff6472' : '#39f58b'
-          const labelX = Math.max(label.length * 3, Math.min(W - label.length * 3, x))
+          const y = toY(candles[index].low) + 12
+          const halfWidth = label.length * 3
+          const labelX = Math.max(halfWidth, Math.min(W - halfWidth, x))
           return (
-            <g key={index} role="img" aria-label={label}>
-              <title>{label}</title>
-              <path d={sell
-                ? `M${x - 4},${y - 11} h8 l-4,7 z`
-                : `M${x - 4},${y + 11} h8 l-4,-7 z`} fill={color}/>
-              <text x={labelX} y={y + (sell ? -14 : 21)} fill={color} stroke="#071017"
-                strokeWidth={2.5} paintOrder="stroke" textAnchor="middle" fontSize={9}
-                fontFamily="monospace" fontWeight={800}>{label}</text>
-            </g>
+            <text key={index} x={labelX} y={y} fill={sell ? '#ff6472' : '#39f58b'}
+              stroke="#071017" strokeWidth={2.5} paintOrder="stroke"
+              textAnchor="middle" fontSize={10} fontFamily="monospace" fontWeight={800}>
+              {label}
+            </text>
           )
         })}
 
