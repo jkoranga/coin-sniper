@@ -320,7 +320,7 @@ function chartSignalMarkers(candles, timeframe, alert) {
   }
   const sell = alert.side === 'bear'
   return [...byCandle].map(([index, numbers]) => ({
-    index, sell, label: numbers.map(number => `∆${number}`).join(' '),
+    index, sell, label: numbers.join('/'),
   }))
 }
 
@@ -330,7 +330,7 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
 
   const W = 420, CH = candleHeight, RH = 78, PAD = 9, GAP = 9
   const markers = chartSignalMarkers(candles, timeframe, alert)
-  const markerPadding = markers.length ? 26 : 0
+  const markerPadding = markers.length ? 32 : 0
   const TH = CH + GAP + RH
 
   // ── Candle chart ────────────────────────────────────────────────────────────
@@ -450,15 +450,19 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
 
         {markers.map(({ index, sell, label }) => {
           const x = cx(index)
-          const y = toY(candles[index].low) + 12
-          const halfWidth = label.length * 3
-          const labelX = Math.max(halfWidth, Math.min(W - halfWidth, x))
+          const y = toY(candles[index].low) + 16
+          const labelWidth = label.length * 7
+          const fitsRight = x + 9 + labelWidth < W - PAD
           return (
-            <text key={index} x={labelX} y={y} fill={sell ? '#ff6472' : '#39f58b'}
-              stroke="#071017" strokeWidth={2.5} paintOrder="stroke"
-              textAnchor="middle" fontSize={10} fontFamily="monospace" fontWeight={800}>
-              {label}
-            </text>
+            <g key={index} role="img" aria-label={`${sell ? 'Sell' : 'Buy'} signal ${label}`}>
+              <path d={`M${x},${y} l-6,10 h12 z`}
+                fill={sell ? '#ff6472' : '#39f58b'} stroke="#071017" strokeWidth={1}/>
+              <text x={x + (fitsRight ? 9 : -9)} y={y + 10} fill="#fff"
+                stroke="#071017" strokeWidth={2.5} paintOrder="stroke"
+                textAnchor={fitsRight ? 'start' : 'end'} fontSize={12} fontFamily="monospace" fontWeight={800}>
+                {label}
+              </text>
+            </g>
           )
         })}
 
