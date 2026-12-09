@@ -821,3 +821,22 @@ input,select,textarea{font-family:var(--mono);font-size:14px;color:var(--text)}
   margin-bottom: 8px;
   font-variant-numeric: tabular-nums;
 }
+
+.pattern-builder-plus {
+  color: var(--lime);
+  filter: drop-shadow(0 0 4px var(--lime-glow-a));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pattern-builder-plus {
+    animation: pattern-builder-plus-glow 2.4s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes pattern-builder-plus-glow {
+  from { filter: drop-shadow(0 0 3px var(--lime-glow-a)); }
+  to {
+    filter: drop-shadow(0 0 7px var(--lime-glow-b));
+    transform: scale(1.1);
+  }
+}
