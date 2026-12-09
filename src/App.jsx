@@ -270,7 +270,7 @@ const CS_TABS = [
   { id: '4h',  label: '4h',  color: '#9775fa' },
   { id: '1d',  label: 'D', color: '#f783ac' },
   { id: 'clear', label: 'Clear results', color: '#ff4757', isClear: true },
-  { id: 'builder',  label: '🔧', color: 'var(--lime)', isBuilder: true },
+  { id: 'builder',  label: 'Pattern Builder', color: 'var(--lime)', isBuilder: true },
   { id: 'settings', label: 'settings', color: ORANGE, isSettings: true },
 ]
 
@@ -1197,8 +1197,8 @@ export default function App() {
           return (
             <button
               key={tab.id}
-              aria-label={tab.isClear ? tab.label : undefined}
-              title={tab.isClear ? tab.label : undefined}
+              aria-label={tab.isClear || tab.isBuilder ? tab.label : undefined}
+              title={tab.isClear || tab.isBuilder ? tab.label : undefined}
               className={`bottom-tab${tab.isSettings?' bottom-tab-settings':''}${tab.isBuilder&&isActive?' bottom-tab-builder-active':''}`}
               onClick={() => {
                 if (tab.isClear) { clearAllResults(); return }
@@ -1223,12 +1223,11 @@ export default function App() {
                   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
                 </svg>
               ) : tab.isBuilder ? (
-                <span style={{
-                  fontFamily:'Georgia,"Times New Roman",serif',
-                  fontSize:20, fontWeight:900, lineHeight:1,
-                  color: isActive ? 'var(--lime)' : 'currentColor',
-                  letterSpacing:'-1px', display:'block',
-                }}>P</span>
+                <svg className="pattern-builder-plus" aria-hidden="true" width="22" height="22"
+                  viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"
+                  strokeLinecap="round">
+                  <path d="M12 5v14M5 12h14"/>
+                </svg>
               ) : (
                 <span className="bottom-tab-label">{tab.label}</span>
               )}
