@@ -123,9 +123,10 @@ export function explainCondition(cond) {
       calculation = `For each recent ${left}, calculate ((recent ${left} ÷ older reference) − 1) × 100. The older reference is ${reference}. Compare this percentage result with ${threshold}% using "${op || '?'}".`
       summary = `${overAll}: the calculated percentage gap must be ${direction} ${threshold}%. This compares a PERCENTAGE GAP, not raw RSI or price values.`
     } else if (actualMode === 'slope') {
-      const lookback = Math.max(1, Number(cond.slopeLen ?? 5)) + Math.max(0, Number(cond.slopeSkip ?? 0))
-      calculation = `For EACH recent candle, take its ${left} value, then the SAME indicator ${lookback} candles earlier. Calculate ((recent value ÷ earlier value) − 1) × 100.`
-      summary = `${overAll}: ${left} slope over ${lookback} candles must be ${direction} ${number(cond.slopeNum)}%.`
+      const length = number(cond.slopeLen, 5)
+      const skip = number(cond.slopeSkip)
+      calculation = slopeCalculation(left, length, skip, number(cond.slopeNum))
+      summary = `${overAll}: ${left} slope over ${length} candles (skip ${skip}) must be ${direction} ${number(cond.slopeNum)}%.`
     } else {
       const compareTo = actualMode === 'mult'
         ? `${reference} multiplied by ${number(cond.rhsMult, 1)}`
@@ -166,7 +167,7 @@ export function explainCondition(cond) {
   else if (mode === 'slope') {
     const length = number(cond.slopeLen, 5)
     const skip = number(cond.slopeSkip)
-    action = `Calculate ((${left} now ÷ ${left} ${Number(length) + Number(skip)} candles earlier) − 1) × 100, then compare with ${number(cond.slopeNum)}%.`
+    action = slopeCalculation(left, length, skip, number(cond.slopeNum))
   } else if (mode === 'pctdiff') action = `Calculate ((${left} ÷ ${ref}) − 1) × 100 and compare with ${number(cond.rhsNum)}%.`
   else if (mode === 'mult') action = `Compare ${left} with ${ref} multiplied by ${number(cond.rhsMult, 1)}.`
   else if (mode === 'pct') action = `Compare ${left} with ${ref} adjusted by ${number(cond.rhsPct)}%.`
@@ -182,4 +183,8 @@ export function explainCondition(cond) {
     steps,
     note: `${Number(from) === 0 || Number(to) === 0 ? 'Includes running candle 0; its value may change. ' : ''}This preview explains your configured logic; it is not live signal validation.`,
   }
+}
+
+function slopeCalculation(field, length, skip, threshold) {
+  return `For each selected candle, compare ${field} ${skip} candles earlier with ${field} ${Number(length) + Number(skip)} candles earlier. Calculate ((newer value ÷ older value) − 1) × 100 and compare with ${threshold}%.`
 }
