@@ -61,3 +61,14 @@ test('no direction means no signal even when recent indicator changes',()=>{
   assert.equal(validateConditionConfig(rule({op:''})).valid,false)
   assert.equal(passes(rule({op:''}),data),false)
 })
+
+test('historical ranges evaluate the candle at offset -50', () => {
+  const data = Array.from({ length: 51 }, () => ({ ...candles()[0] }))
+  data.at(-1).rsi = 60
+  const condition = rule({ histPreviousFrom: 49, histPreviousTo: 50 })
+  assert.equal(validateConditionConfig(condition).valid, true)
+  assert.equal(passes(condition, data), true)
+  data[0].rsi = 70
+  assert.equal(passes(condition, data), false)
+  assert.equal(validateConditionConfig(rule({ histPreviousTo: 51 })).valid, false)
+})

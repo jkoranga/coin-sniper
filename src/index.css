@@ -840,3 +840,8 @@ input,select,textarea{font-family:var(--mono);font-size:14px;color:var(--text)}
     transform: scale(1.1);
   }
 }
+
+/* Keep the focused builder between the app header and bottom navigation. */
+.content-scroll-v2:has(.pattern-builder-focused) { overflow: hidden; }
+.pattern-builder-focused { height: 100%; }
+.pattern-editor-scroll > * { flex-shrink: 0; }
