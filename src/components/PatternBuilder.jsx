@@ -1424,8 +1424,8 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
 
       {/* Action bar — mirror / copy / 👁 preview / delete */}
       {!pattern.locked && (
-        <div style={{
-          display: 'flex', alignItems: 'center', gap: 8, padding: '6px 13px 8px', flexShrink: 0, flexWrap: 'wrap',
+        <div className="pattern-card-actions" style={{
+          padding: '6px 8px 8px', flexShrink: 0,
           borderTop: `1px solid ${color}22`,
           background: 'rgba(0,0,0,0.12)',
         }} onClick={e => e.stopPropagation()}>
@@ -1438,11 +1438,10 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
               setMirrorPopup(true)
             }
           }} title="Mirror pattern (Bull↔Bear + flip operators)" style={{
-            display: 'flex', alignItems: 'center', gap: 5,
-            padding: '4px 10px', borderRadius: 7, cursor: 'pointer',
+            borderRadius: 7, cursor: 'pointer',
             border: '1px solid rgba(100,180,255,0.35)', background: 'rgba(100,180,255,0.08)',
             color: BLU, fontSize: 11, fontFamily: 'var(--mono)', fontWeight: 700,
-          }}>⇄ Mirror</button>
+          }}><span className="pattern-action-icon" aria-hidden="true">⇄ </span>Mirror</button>
 
           {/* Compact copy menu: keeps both copy actions beside Mirror on mobile */}
           <select
@@ -1456,52 +1455,47 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
               if (action === 'tf') onCopyToTimeframe?.(pattern)
             }}
             style={{
-              maxWidth: 112, minWidth: 88, padding: '5px 6px', borderRadius: 7,
+              borderRadius: 7,
               cursor: 'pointer', border: '1px solid rgba(255,200,0,0.35)',
               background: 'rgba(255,200,0,0.08)', color: 'rgb(255,200,0)',
               fontSize: 10, fontFamily: 'var(--mono)', fontWeight: 700,
             }}
           >
-            <option value="" disabled>⧉ Copy ▾</option>
+            <option value="" disabled>Copy</option>
             <option value="copy">Copy Pattern</option>
             <option value="tf">Copy to Another TF</option>
           </select>
 
           {/* 👁 Preview conditions */}
           <button onClick={() => setPreviewPopup(true)} title="Preview all conditions" style={{
-            display: 'flex', alignItems: 'center', gap: 5,
-            padding: '4px 10px', borderRadius: 7, cursor: 'pointer',
+            borderRadius: 7, cursor: 'pointer',
             border: `1px solid ${color}55`, background: `${color}10`,
             color: color, fontSize: 11, fontFamily: 'var(--mono)', fontWeight: 700,
-          }}>👁 View</button>
+          }}><span className="pattern-action-icon" aria-hidden="true">👁 </span>View</button>
 
           {/* Delete */}
-          <div style={{ marginLeft: 'auto' }}>
-            {confirmDelete ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <span style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--red)', whiteSpace: 'nowrap' }}>Delete?</span>
-                <button onClick={onDelete} style={{
-                  padding: '4px 10px', borderRadius: 6, cursor: 'pointer',
-                  fontSize: 10, fontFamily: 'var(--mono)', fontWeight: 800,
-                  border: '1px solid rgba(255,60,60,0.5)', background: 'rgba(255,60,60,0.18)',
-                  color: 'var(--red)',
-                }}>Yes</button>
-                <button onClick={() => setConfirmDelete(false)} style={{
-                  padding: '4px 8px', borderRadius: 6, cursor: 'pointer',
-                  fontSize: 10, fontFamily: 'var(--mono)', fontWeight: 800,
-                  border: '1px solid var(--border)', background: 'var(--bg3)',
-                  color: 'var(--text2)',
-                }}>No</button>
-              </div>
-            ) : (
-              <button onClick={() => setConfirmDelete(true)} style={{
-                display: 'flex', alignItems: 'center', gap: 5,
-                padding: '4px 10px', borderRadius: 7, cursor: 'pointer',
-                border: '1px solid rgba(255,60,60,0.3)', background: 'rgba(255,60,60,0.07)',
-                color: 'var(--red)', fontSize: 11, fontFamily: 'var(--mono)', fontWeight: 700,
-              }}>🗑 Delete</button>
-            )}
-          </div>
+          {confirmDelete ? (
+            <div className="pattern-delete-confirm" role="group" aria-label="Delete pattern?">
+              <button onClick={onDelete} aria-label="Yes, delete pattern" style={{
+                borderRadius: 6, cursor: 'pointer',
+                fontSize: 10, fontFamily: 'var(--mono)', fontWeight: 800,
+                border: '1px solid rgba(255,60,60,0.5)', background: 'rgba(255,60,60,0.18)',
+                color: 'var(--red)',
+              }}>Yes</button>
+              <button onClick={() => setConfirmDelete(false)} aria-label="No, keep pattern" style={{
+                borderRadius: 6, cursor: 'pointer',
+                fontSize: 10, fontFamily: 'var(--mono)', fontWeight: 800,
+                border: '1px solid var(--border)', background: 'var(--bg3)',
+                color: 'var(--text2)',
+              }}>No</button>
+            </div>
+          ) : (
+            <button onClick={() => setConfirmDelete(true)} style={{
+              borderRadius: 7, cursor: 'pointer',
+              border: '1px solid rgba(255,60,60,0.3)', background: 'rgba(255,60,60,0.07)',
+              color: 'var(--red)', fontSize: 11, fontFamily: 'var(--mono)', fontWeight: 700,
+            }}><span className="pattern-action-icon" aria-hidden="true">🗑 </span>Delete</button>
+          )}
         </div>
       )}
 

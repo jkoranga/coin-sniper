@@ -845,3 +845,30 @@ input,select,textarea{font-family:var(--mono);font-size:14px;color:var(--text)}
 .content-scroll-v2:has(.pattern-builder-focused) { overflow: hidden; }
 .pattern-builder-focused { height: 100%; }
 .pattern-editor-scroll > * { flex-shrink: 0; }
+
+.pattern-card-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  container-type: inline-size;
+}
+
+.pattern-card-actions > :is(button, select),
+.pattern-delete-confirm > button {
+  min-width: 0;
+  min-height: 34px;
+  padding-inline: 2px;
+  white-space: nowrap;
+}
+
+.pattern-card-actions > select { text-align: center; }
+
+.pattern-delete-confirm {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+}
+
+@container (max-width: 315px) {
+  .pattern-action-icon { display: none; }
+}
