@@ -355,6 +355,21 @@ function chartSignalMarkers(candles, timeframe, alert) {
   }))
 }
 
+function resultChartEmaDefs(timeframe) {
+  const standard = [
+    { period: 9, color: '#4dabf7' },
+    { period: 20, color: '#b388ff' },
+    { period: 40, color: '#aab2bd' },
+  ]
+  const minutes = timeframe === '3m' ? 3 : timeframe === '5m' ? 5 : null
+  const lines = minutes ? [
+    { period: 5 * (15 / minutes), color: '#ff5252' },
+    { period: Math.round(10 * 5 / minutes), color: '#87ceeb' },
+    ...standard.map(line => ({ ...line, period: line.period * (15 / minutes) })),
+  ] : standard
+  return lines.map(({ period, color }) => ({ key: `ema${period}`, label: `EMA ${period}`, color }))
+}
+
 // ── Mini candle chart with EMA overlay + RSI panel ────────────────────────────
 function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert }) {
   if (!candles || candles.length < 2) return null
@@ -365,8 +380,13 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
   const TH = CH + GAP + RH
 
   // ── Candle chart ────────────────────────────────────────────────────────────
-  const minP = Math.min(...candles.map(c => c.low))
-  const maxP = Math.max(...candles.map(c => c.high))
+  const last = candles[candles.length - 1]
+  const visibleEmaDefs = resultChartEmaDefs(timeframe).filter(({ key }) => Number.isFinite(last?.[key]))
+  const emaPrices = timeframe === '3m' || timeframe === '5m'
+    ? candles.flatMap(candle => visibleEmaDefs.map(({ key }) => candle[key]).filter(Number.isFinite))
+    : []
+  const minP = Math.min(...candles.map(c => c.low), ...emaPrices)
+  const maxP = Math.max(...candles.map(c => c.high), ...emaPrices)
   const rng  = maxP - minP || 1
   const toY  = p => PAD + markerPadding + (1 - (p - minP) / rng) * (CH - (PAD + markerPadding) * 2)
   const cw   = (W - PAD * 2) / candles.length
@@ -398,23 +418,6 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
         fill="none" stroke={color} strokeWidth={sw} opacity={op} strokeLinejoin="round"/>
     ))
   }
-
-  const last = candles[candles.length - 1]
-  const tfMinutes = ({'1m':1,'3m':3,'5m':5,'15m':15,'30m':30,'1h':60,'4h':240,'1d':1440,'Day':1440})[timeframe] || 15
-  const mult = tfMinutes < 15 ? 15 / tfMinutes : 1
-  const emaDefs = tfMinutes < 15
-    ? [
-        {key:`ema${9*mult}`,label:`EMA ${9*mult}`,color:'#4dabf7'},
-        {key:`ema${20*mult}`,label:`EMA ${20*mult}`,color:'#b388ff'},
-        {key:`ema${40*mult}`,label:`EMA ${40*mult}`,color:'#aab2bd'},
-        {key:`ema${5*mult}`,label:`EMA ${5*mult} · 15m EMA 5`,color:'#ff5252'},
-      ]
-    : [
-        {key:'ema9',label:'EMA 9',color:'#4dabf7'},
-        {key:'ema20',label:'EMA 20',color:'#b388ff'},
-        {key:'ema40',label:'EMA 40',color:'#aab2bd'},
-      ]
-  const visibleEmaDefs = emaDefs.filter(def => last?.[def.key] != null)
 
   return (
     <div style={{width:'100%',minWidth:0,borderRadius:10,overflow:'hidden',background:'rgba(0,0,0,0.3)'}}>
@@ -534,26 +537,28 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
 }
 
 // ── Detail bottom sheet ────────────────────────────────────────────────────────
-const RESULT_CHART_TIMEFRAMES = ['15m', '30m', '1h', '4h', '1d']
+const RESULT_CHART_TIMEFRAMES = ['3m', '5m', '15m', '30m', '1h', '4h', '1d']
 
 function ResultChart({ alert }) {
   const signalTimeframe = alert.timeframe === 'Day' ? '1d' : alert.timeframe
-  const supportsMultiTimeframe = RESULT_CHART_TIMEFRAMES.includes(signalTimeframe)
   const initialTimeframe = ['1m', '3m', '5m'].includes(signalTimeframe) ? '5m' : signalTimeframe
   const [timeframe, setTimeframe] = useState(initialTimeframe)
   const [loadedCharts, setLoadedCharts] = useState({})
   const [failedTimeframe, setFailedTimeframe] = useState(null)
   const savedTimeframe = alert.details?.chartTimeframe || signalTimeframe
   const savedRun = alert.details?.run
-  const candles = timeframe === savedTimeframe && savedRun?.length >= 2
-    ? savedRun
-    : loadedCharts[timeframe]
+  const shortChart = timeframe === '3m' || timeframe === '5m'
+  const savedCandles = timeframe === savedTimeframe && savedRun?.length >= 2 ? savedRun : null
+  const savedHasOverlays = !shortChart || resultChartEmaDefs(timeframe)
+    .every(({ key }) => Number.isFinite(savedCandles?.at(-1)?.[key]))
+  const candles = loadedCharts[timeframe] ?? (savedHasOverlays ? savedCandles : null)
+  const displayCandles = candles ?? savedCandles
 
   useEffect(() => {
     if (candles || failedTimeframe === timeframe || alert.symbol === 'WEBPUSH') return
     let cancelled = false
     const fetchChart = /^(STOCK|ITICK):/.test(alert.symbol) ? fetchCandles : fetchDeltaCandles
-    fetchChart(alert.symbol, timeframe, 160).then(result => {
+    fetchChart(alert.symbol, timeframe, timeframe === '3m' ? 400 : timeframe === '5m' ? 280 : 160).then(result => {
       if (cancelled) return
       if (result?.length >= 2) {
         setLoadedCharts(previous => ({ ...previous, [timeframe]: result.slice(-28) }))
@@ -573,7 +578,7 @@ function ResultChart({ alert }) {
       <div style={{fontSize:9, fontFamily:'var(--mono)', color:'var(--text3)', letterSpacing:'.1em', marginBottom:6}}>
         CANDLE CHART · {timeframe === '1d' ? 'D' : timeframe}
       </div>
-      {supportsMultiTimeframe && (
+      {alert.symbol !== 'WEBPUSH' && (
         <div role="group" aria-label="Chart timeframe" style={{display:'flex', flexWrap:'wrap', gap:6, marginBottom:8}}>
           {RESULT_CHART_TIMEFRAMES.filter(tf => tf !== '30m' || signalTimeframe === tf).map(tf => (
             <button key={tf} type="button" className="btn-small" aria-pressed={timeframe === tf}
@@ -584,7 +589,7 @@ function ResultChart({ alert }) {
           ))}
         </div>
       )}
-      {candles ? <MiniCandleChart candles={candles} timeframe={timeframe} candleHeight={420} alert={alert}/> : (
+      {displayCandles ? <MiniCandleChart candles={displayCandles} timeframe={timeframe} candleHeight={420} alert={alert}/> : (
         <div role="status" style={{padding:12, color:'var(--text2)', fontSize:12}}>
           {failedTimeframe === timeframe ? (
             <>Chart data unavailable. <button type="button" className="btn-small" onClick={() => setFailedTimeframe(null)}>Retry</button></>

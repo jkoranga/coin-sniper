@@ -178,7 +178,7 @@ function uniqueCandles(rows) { return [...new Map(rows.map(c=>[c.time,c])).value
 
 // ─── Indicators ───────────────────────────────────────────────────────────────
 export function attachIndicators(candles, ticker = null) {
-  const periods = [5,9,10,15,16,20,25,27,30,40,45,50,60,75,80,100,120,135,150,200,300,600]
+  const periods = [5,9,10,15,16,17,20,25,27,30,40,45,50,60,75,80,100,120,135,150,200,300,600]
   for (const p of periods) attachEMAn(candles, p, `ema${p}`)
   attachRSI(candles, 14)
   attachDMI(candles, 14)

@@ -9,7 +9,7 @@ const BASES = [
 
 function decorateCandles(candles, ticker = null) {
   attachEMA(candles, 10)
-  ;[5,9,10,15,16,20,25,30,40,50,60,75,80,100,120,150,200,300,600].forEach(n => attachEMAn(candles, n, 'ema' + n))
+  ;[5,9,10,15,16,17,20,25,27,30,40,45,50,60,75,80,100,120,150,200,300,600].forEach(n => attachEMAn(candles, n, 'ema' + n))
   attachRSI(candles, 14)
   attachDMI(candles, 14)
   if (ticker && ticker.priceChangePercent != null) {
