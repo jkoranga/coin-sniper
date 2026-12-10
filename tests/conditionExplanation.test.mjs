@@ -46,9 +46,10 @@ test('multiplication and percentage adjustment get their own calculation detail'
   assert.match(fullText(explain({ rhsMode: 'mult', rhsMult: 1.5 })), /multiplied by 1.5/)
   assert.match(fullText(explain({ rhsMode: 'pct', rhsPct: -2.5 })), /adjusted by -2.5%/)
 })
-test('historical slope explains lookback plus skip and the measured percent', () => {
+test('historical slope explains both candle offsets and the measured percent', () => {
   const x = explain({ rhsMode: 'slope', slopeLen: '5', slopeSkip: '2', slopeNum: 1.2 })
-  assert.match(x.summary, /over 7 candles/)
+  assert.match(x.summary, /over 5 candles/)
+  assert.match(fullText(x), /2 candles earlier/)
   assert.match(fullText(x), /7 candles earlier/)
   assert.doesNotMatch(fullText(x), /[\u0900-\u097F]/)
 })

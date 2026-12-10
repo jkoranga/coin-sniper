@@ -262,7 +262,7 @@ export function condFormula(c) {
     const ref = `${rf} PREV[${olderRange}] ${mode}`
     const rhs = c.rhsMode === 'number' ? String(c.rhsNum ?? 0) : c.rhsMode === 'mult' ? `${ref} × ${c.rhsMult ?? 1}` : c.rhsMode === 'pct' ? `${ref} × (1 + ${c.rhsPct ?? 0}/100)` : ref
     if (c.op === '% Diff' || c.rhsMode === 'pctdiff' || c.histCompareMode === 'pctdiff') return `${htfPfx}${match} %Δ(${f}[${recentRange}], ${ref}) ${c.op === '% Diff' ? c.histPctOp || '>=' : operator} ${c.op === '% Diff' ? c.histPctThreshold ?? c.rhsNum ?? 0 : c.rhsNum ?? 0}%`
-    if (c.rhsMode === 'slope') return `${htfPfx}${match} ${f}[${recentRange}] slope (${c.slopeLen ?? 5}+${c.slopeSkip ?? 0} bars) ${operator} ${c.slopeNum ?? 0}%`
+    if (c.rhsMode === 'slope') return `${htfPfx}${match} ${f}[${recentRange}] slope (${c.slopeLen ?? 5} bars, skip ${c.slopeSkip ?? 0}) ${operator} ${c.slopeNum ?? 0}%`
     return `${htfPfx}${match} ${f}[${recentRange}] ${operator} ${rhs}`
   }
 
@@ -478,12 +478,13 @@ export function compilePattern(pattern, _htfCandlesMap) {
         const currentResults = currentValues.map((currentValue, index) => {
           if (rhsMode === 'number') return compare(currentValue, Number.parseFloat(cond.rhsNum) || 0)
           if (rhsMode === 'slope') {
-            const candleNo = cStart + index
-            const lookback = Math.max(1, Math.round(cond.slopeLen ?? 5)) + Math.max(0, Math.round(cond.slopeSkip ?? 0))
-            const nowValue = currentValue
-            const pastCandle = gC(-(candleNo + lookback))
-            const pastValue = gV(pastCandle, cond.lhsField, L - 1 - (candleNo + lookback))
-            if (pastValue == null || pastValue === 0) return null
+            const length = Math.max(1, Math.round(cond.slopeLen ?? 5))
+            const skip = Math.max(0, Math.round(cond.slopeSkip ?? 0))
+            const newer = cStart + index + skip
+            const older = newer + length
+            const nowValue = gV(gC(-newer), cond.lhsField, L - 1 - newer)
+            const pastValue = gV(gC(-older), cond.lhsField, L - 1 - older)
+            if (nowValue == null || pastValue == null || pastValue === 0) return null
             const slopePct = (nowValue / pastValue - 1) * 100
             return compare(slopePct, Number.parseFloat(cond.slopeNum) || 0)
           }
@@ -589,7 +590,7 @@ export function compilePattern(pattern, _htfCandlesMap) {
 
       // ── Standard single-candle check (uses gC/gV/L — HTF or base) ────────
       const lhsAbsIdx = L - 1 + (cond.lhsOffset ?? 0)
-      const lhsV = gV(gC(cond.lhsOffset), cond.lhsField, lhsAbsIdx)
+      const lhsV = gV(gC(cond.lhsOffset ?? 0), cond.lhsField, lhsAbsIdx)
       if (lhsV == null) return null
 
       let rhsV

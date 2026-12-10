@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { compilePattern, validateConditionConfig } from '../src/utils/patternEngine.js'
+import { attachIndicators } from "../src/utils/deltaScanner.js"
 
 const candles = () => Array.from({length:35},(_,i) => ({
   time:i*900000,open:100,close:100,high:105,low:95,
@@ -71,4 +72,33 @@ test('historical ranges evaluate the candle at offset -50', () => {
   data[0].rsi = 70
   assert.equal(passes(condition, data), false)
   assert.equal(validateConditionConfig(rule({ histPreviousTo: 51 })).valid, false)
+})
+
+test('EMA slope skip excludes recent candles in all three range modes', () => {
+  const data = candles()
+  data.at(-1).ema20 = 120
+  const condition = rule({
+    lhsField: 'ema20', rhsField: 'ema20', rhsMode: 'slope',
+    slopeLen: 5, slopeSkip: 2, slopeNum: 10,
+    histCurrentFrom: 0, histCurrentTo: 0, rangeFrom: 0, rangeTo: 0,
+  })
+  for (const mode of [
+    { histCompare: true },
+    { histCompare: false, rangeCheck: true },
+    { histCompare: false, rangeCheck: false },
+  ]) {
+    assert.equal(passes({ ...condition, ...mode }, data), false)
+    assert.equal(passes({ ...condition, ...mode, slopeSkip: 0 }, data), true)
+  }
+})
+
+test('EMA20 uses the SMA seed and the candle close with alpha 2/21', () => {
+  const data = candles().slice(0, 22)
+  data[20].close = 121
+  data[21].close = 81
+  attachIndicators(data)
+  assert.equal(data[18].ema20, null)
+  assert.equal(data[19].ema20, 100)
+  assert.ok(Math.abs(data[20].ema20 - 102) < 1e-10)
+  assert.ok(Math.abs(data[21].ema20 - 100) < 1e-10)
 })
