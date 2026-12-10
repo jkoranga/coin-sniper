@@ -1065,8 +1065,33 @@ function normalizePattern(p) {
   }
 }
 
+function PatternNameConfirmation({ name, action, onConfirm, onCancel }) {
+  const [typed, setTyped] = useState('')
+  const matches = typed === name
+  return (
+    <form onSubmit={event => {
+      event.preventDefault()
+      if (matches) onConfirm()
+    }} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, padding: 8, width: '100%' }}>
+      <label style={{ width: '100%', color: 'var(--text2)', fontSize: 11 }}>
+        Type <strong>{name}</strong> to confirm.
+        <input value={typed} onChange={event => setTyped(event.target.value)}
+          autoComplete="off" spellCheck={false} autoCapitalize="none"
+          style={{ display: 'block', width: '100%', marginTop: 5, padding: 7,
+            borderRadius: 6, background: 'var(--bg2)', color: 'var(--text)', border: '1px solid var(--border)' }} />
+      </label>
+      <button type="submit" className="btn-small" disabled={!matches} style={{ color: R }}>{action}</button>
+      <button type="button" className="btn-small" onClick={onCancel}>Cancel</button>
+    </form>
+  )
+}
+
+function retainTrash(entries) {
+  return entries.filter((pattern, index) => index < 50 || pattern.category === 'pro')
+}
+
 // ── Pattern editor ────────────────────────────────────────────────────────────
-function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPattern, onCopyPattern, onCopyToTimeframe, open, allPatternNames, onOpenChange, outerStyle }) {
+function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPattern, onCopyPattern, onCopyToTimeframe, onMoveCategory, open, allPatternNames, onOpenChange, outerStyle }) {
   // Stamp missing fields (id, htfTf, etc.) onto conditions from old saved patterns
   const pattern = React.useMemo(() => normalizePattern(rawPattern), [rawPattern])
   function wrappedOnChange(updated) { onChange(normalizePattern(updated)) }
@@ -1446,13 +1471,14 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
           {/* Compact copy menu: keeps both copy actions beside Mirror on mobile */}
           <select
             defaultValue=""
-            aria-label="Copy options"
-            title="Copy pattern"
+            aria-label="Copy or move pattern"
+            title="Copy or move pattern"
             onChange={e => {
               const action = e.target.value
               e.target.value = ''
               if (action === 'copy') setCopyPopup(true)
               if (action === 'tf') onCopyToTimeframe?.(pattern)
+              if (action === 'category') onMoveCategory()
             }}
             style={{
               borderRadius: 7,
@@ -1461,9 +1487,10 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
               fontSize: 10, fontFamily: 'var(--mono)', fontWeight: 700,
             }}
           >
-            <option value="" disabled>Copy</option>
+            <option value="" disabled>Actions</option>
             <option value="copy">Copy Pattern</option>
             <option value="tf">Copy to Another TF</option>
+            <option value="category">{pattern.category === 'pro' ? 'Remove from Pro' : 'Move to Pro'}</option>
           </select>
 
           {/* 👁 Preview conditions */}
@@ -1474,7 +1501,12 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
           }}><span className="pattern-action-icon" aria-hidden="true">👁 </span>View</button>
 
           {/* Delete */}
-          {confirmDelete ? (
+          {confirmDelete && pattern.category === 'pro' ? (
+            <div style={{ gridColumn: '1 / -1' }}>
+              <PatternNameConfirmation name={pattern.name} action="Move to Trash"
+                onConfirm={onDelete} onCancel={() => setConfirmDelete(false)} />
+            </div>
+          ) : confirmDelete ? (
             <div className="pattern-delete-confirm" role="group" aria-label="Delete pattern?">
               <button onClick={onDelete} aria-label="Yes, delete pattern" style={{
                 borderRadius: 6, cursor: 'pointer',
@@ -1958,6 +1990,17 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
     if (!main) return
     main.scrollTop = editingPattern ? 0 : listScroll.current
   }, [editingPattern?.id])
+  const [category, setCategory] = useState('regular')
+  const [proSearch, setProSearch] = useState('')
+  const [proStatus, setProStatus] = useState('all')
+  const editablePatterns = patterns.filter(p => !p.locked)
+  const proPatterns = editablePatterns.filter(p => p.category === 'pro')
+  const visiblePatterns = category === 'pro'
+    ? proPatterns.filter(p => p.name.toLowerCase().includes(proSearch.trim().toLowerCase()) &&
+        (proStatus === 'all' || Boolean(p.enabled) === (proStatus === 'enabled')))
+    : editablePatterns.filter(p => p.category !== 'pro')
+  const trashHasPro = trash.some(p => p.category === 'pro')
+
   const [trashOpen, setTrashOpen] = useState(false)
   const [confirmPurgeId, setConfirmPurgeId] = useState(null)
   const [confirmPurgeAll, setConfirmPurgeAll] = useState(false)
@@ -2019,7 +2062,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
     onCreatePatternRequestHandled?.()
   }, [createPatternRequest?.id])
 
-  function add() { const p = blankPattern(); openPattern(p.id); savePatterns([...patterns, p]) }
+  function add() { const p = { ...blankPattern(), category }; openPattern(p.id); savePatterns([...patterns, p]) }
 
   const tfCopySource = patterns.find(p => p.id === tfCopySourceId) || null
   function openTimeframeCopy(sourcePattern) {
@@ -2058,7 +2101,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
   function del(i) {
     // Atomic: remove from patterns AND add to trash in one update() call
     const removed  = { ...patterns[i], deletedAt: Date.now() }
-    const newTrash = [removed, ...trash].slice(0, 50)
+    const newTrash = retainTrash([removed, ...trash])
     const newPats  = patterns.filter((_, j) => j !== i)
     saveBoth(newPats, newTrash)
     if (removed.id === openPatternId) setOpenPatternId(null)
@@ -2085,6 +2128,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
   }
 
   function purgeAll() {
+    if (trashHasPro) return
     saveTrash([])
   }
 
@@ -2137,14 +2181,14 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
     setDeleteConfirm(false)
     setSelectedIds(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
   }
-  function selectAll()  { setDeleteConfirm(false); setSelectedIds(new Set(patterns.map(p => p.id))) }
+  function selectAll()  { setDeleteConfirm(false); setSelectedIds(new Set(visiblePatterns.map(p => p.id))) }
   function selectNone() { setDeleteConfirm(false); setSelectedIds(new Set()) }
   function exitSelectionMode() { setSelectionMode(false); setSelectedIds(new Set()); setDeleteConfirm(false) }
 
   // Reorder editable patterns without touching locked pattern positions.
   // Middle entries move exactly one position; boundary entries wrap end-to-end.
   function movePattern(fromIdx, direction) {
-    const slots = patterns.map((p, i) => p.locked ? -1 : i).filter(i => i >= 0)
+    const slots = visiblePatterns.map(p => patterns.indexOf(p))
     const from = slots.indexOf(fromIdx)
     if (from < 0 || slots.length < 2) return
     const last = slots.length - 1
@@ -2163,11 +2207,14 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
     savePatterns(next)
   }
 
+  const selectionHasPro = patterns.some(p => p.category === 'pro' && selectedIds.has(p.id))
+
   // Bulk-delete selected patterns (move to trash like normal del)
   function deleteSelected() {
+    if (selectionHasPro) return
     const now = Date.now()
     const removed  = patterns.filter(p => selectedIds.has(p.id)).map(p => ({ ...p, deletedAt: now }))
-    const newTrash = [...removed, ...trash].slice(0, 50)
+    const newTrash = retainTrash([...removed, ...trash])
     const newPats  = patterns.filter(p => !selectedIds.has(p.id))
     saveBoth(newPats, newTrash)
     exitSelectionMode()
@@ -2276,6 +2323,14 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
         onMirrorPattern={(name) => mirrorPattern(origIdx, name)}
         onCopyPattern={(name) => copyPattern(origIdx, name)}
         onCopyToTimeframe={openTimeframeCopy}
+        onMoveCategory={() => {
+          const next = p.category === 'pro' ? 'regular' : 'pro'
+          upd(origIdx, { ...p, category: next })
+          setCategory(next)
+          setProSearch('')
+          setProStatus('all')
+          exitSelectionMode()
+        }}
         allPatternNames={patterns.map(x => x.name)}
         onOpenChange={(isNowOpen) => isNowOpen ? openPattern(p.id) : setOpenPatternId(null)}
         outerStyle={{
@@ -2564,7 +2619,9 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
               }}>📤 Export ({selectedIds.size})</button>
 
               {/* Delete selected — two-step confirm */}
-              {!deleteConfirm ? (
+              {selectionHasPro ? (
+                <span style={{ color: 'var(--text2)', fontSize: 11 }}>Delete Pro patterns individually.</span>
+              ) : !deleteConfirm ? (
                 <button onClick={() => setDeleteConfirm(true)} style={{
                   flex: 1, padding: '8px', borderRadius: 8, cursor: 'pointer',
                   fontFamily: 'var(--mono)', fontWeight: 800, fontSize: 11,
@@ -2604,7 +2661,28 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
       )}
 
 
-      {/* List — "My Patterns" section */}
+      <div role="group" aria-label="Pattern category" style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+        <button type="button" className="btn-small" aria-pressed={category === 'regular'}
+          onClick={() => { setCategory('regular'); exitSelectionMode() }}>My Patterns</button>
+        <button type="button" className="btn-small" aria-pressed={category === 'pro'}
+          style={{ color: 'var(--lime)' }}
+          onClick={() => { setCategory('pro'); exitSelectionMode() }}>Pro Patterns ({proPatterns.length})</button>
+      </div>
+      {category === 'pro' && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+          <input type="search" aria-label="Search Pro patterns" placeholder="Search Pro patterns"
+            className="btn-small" style={{ flex: 1, minWidth: 130 }} value={proSearch}
+            onChange={event => { setProSearch(event.target.value); selectNone() }} />
+          <select aria-label="Pro pattern status" className="btn-small" value={proStatus}
+            onChange={event => { setProStatus(event.target.value); selectNone() }}>
+            <option value="all">All statuses</option>
+            <option value="enabled">Enabled</option>
+            <option value="disabled">Disabled</option>
+          </select>
+        </div>
+      )}
+
+      {/* Pattern list */}
       {patterns.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text3)', fontFamily: 'var(--mono)' }}>
           <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: .4, marginBottom: 10 }}>
@@ -2618,7 +2696,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <div style={{ flex: 1, height: 1, background: 'var(--lime-dim)' }} />
             <span style={{ fontSize: 9, fontFamily: 'var(--mono)', fontWeight: 800, letterSpacing: '.1em', color: 'var(--lime)', opacity: .8 }}>
-              MY PATTERNS
+              {category === 'pro' ? 'PRO PATTERNS' : 'MY PATTERNS'}
             </span>
             {patterns.filter(p => p.locked).length > 0 && (
               <span style={{ fontSize: 9, fontFamily: 'var(--mono)', fontWeight: 700, padding: '1px 6px', borderRadius: 5,
@@ -2630,14 +2708,14 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
           </div>
 
           {/* ── Horizontal name strip — tap to jump to pattern ── */}
-          {patterns.filter(p => !p.locked).length > 1 && (
+          {visiblePatterns.length > 1 && (
             <div style={{
               display: 'flex', gap: 5, overflowX: 'auto', flexWrap: 'nowrap',
               marginBottom: 10, paddingBottom: 4,
               scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch',
               marginLeft: -10, marginRight: -10, paddingLeft: 10, paddingRight: 10,
             }}>
-              {patterns.filter(p => !p.locked).map(p => {
+              {visiblePatterns.map(p => {
                 const isBull = p.side === 'bull'
                 const col = isBull ? 'var(--green)' : 'var(--red)'
                 const bd  = isBull ? 'rgba(0,230,118,0.4)' : 'rgba(255,60,80,0.4)'
@@ -2668,12 +2746,14 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
           )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9, marginBottom: 10 }}>
-            {patterns.filter(p => !p.locked).length === 0 && patterns.length > 0 && (
+            {visiblePatterns.length === 0 && (
               <div style={{ textAlign:'center', padding:'20px 16px', color:'var(--text3)', fontSize:12, fontFamily:'var(--mono)', lineHeight:1.7 }}>
-                All patterns are locked and hidden from editing.<br/>Unlock via the P button or tap each pattern.
+                {category === 'pro'
+                  ? (proPatterns.length ? 'No matching Pro patterns.' : 'Use Actions → Move to Pro on a pattern.')
+                  : 'No editable patterns in My Patterns.'}
               </div>
             )}
-            {patterns.filter(p => !p.locked).map((p, i, visibleList) => {
+            {visiblePatterns.map((p, i, visibleList) => {
               // Keep original index for operations
               const origIdx = patterns.indexOf(p)
               return (
@@ -2793,7 +2873,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
             fontSize: 10, padding: '2px 7px', borderRadius: 5,
             background: trash.length ? 'rgba(255,160,0,0.18)' : 'rgba(255,255,255,0.05)',
             border: `1px solid ${trash.length ? 'rgba(255,160,0,0.4)' : 'var(--border)'}`,
-          }}>{trash.length} / 50</span>
+          }}>{trash.length}</span>
           <span style={{ fontSize: 11, opacity: .6 }}>{trashOpen ? '▲' : '▼'}</span>
         </button>
 
@@ -2898,12 +2978,14 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
 
                 {/* Purge all trigger button */}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '8px 10px 4px' }}>
-                  <button onClick={() => { setConfirmPurgeAll(true); setPurgeAllChecked(false) }} style={{
+                  {trashHasPro ? (
+                    <span style={{ fontSize: 11, color: 'var(--text2)' }}>Permanently delete Pro patterns individually.</span>
+                  ) : <button onClick={() => { setConfirmPurgeAll(true); setPurgeAllChecked(false) }} style={{
                     fontSize: 10, fontFamily: 'var(--mono)', fontWeight: 700,
                     padding: '4px 11px', borderRadius: 6, cursor: 'pointer',
                     border: '1px solid rgba(255,60,60,0.3)', background: 'rgba(255,60,60,0.07)',
                     color: 'var(--red)',
-                  }}>Clear all</button>
+                  }}>Clear all</button>}
                 </div>
 
                 {/* Trash items */}
@@ -2921,7 +3003,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
                       : ''
                     return (
                       <div key={p.id} style={{
-                        display: 'flex', alignItems: 'center', gap: 8,
+                        display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
                         padding: '9px 11px',
                         borderBottom: i < trash.length - 1 ? '1px solid rgba(255,255,255,0.04)' : 'none',
                         background: 'transparent',
@@ -2942,7 +3024,11 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
                           border: '1px solid rgba(0,230,118,0.35)', background: 'rgba(0,230,118,0.08)',
                           color: G,
                         }}>↩ Restore</button>
-                        {confirmPurgeId === p.id ? (
+                        {confirmPurgeId === p.id && p.category === 'pro' ? (
+                          <PatternNameConfirmation key={p.id} name={p.name} action="Delete permanently"
+                            onConfirm={() => { purgeOne(i); setConfirmPurgeId(null) }}
+                            onCancel={() => setConfirmPurgeId(null)} />
+                        ) : confirmPurgeId === p.id ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                             <button onClick={() => { purgeOne(i); setConfirmPurgeId(null) }} style={{
                               padding: '3px 8px', borderRadius: 6, cursor: 'pointer', flexShrink: 0,
