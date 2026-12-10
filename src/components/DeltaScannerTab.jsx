@@ -472,23 +472,17 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
           </g>
         )}
 
-        {/* ── RSI panel ── */}
-        {hasRsi && (
-          <>
-            {/* Panel background */}
-            <rect x={0} y={RY0} width={W} height={RH} fill="rgba(0,0,0,0.2)"/>
-            <line x1={0} y1={RY0} x2={W} y2={RY0} stroke="rgba(255,255,255,0.08)" strokeWidth={1}/>
-
         {markers.map(({ index, sell, label }) => {
           const x = cx(index)
-          const y = toY(candles[index].low) + 16
+          const candle = candles[index]
+          const y = sell ? toY(candle.high) - 16 : toY(candle.low) + 16
           const labelWidth = label.length * 7
           const fitsRight = x + 9 + labelWidth < W - PAD
           return (
             <g key={index} role="img" aria-label={`${sell ? 'Sell' : 'Buy'} signal ${label}`}>
-              <path d={`M${x},${y} l-6,10 h12 z`}
+              <path d={`M${x},${y} l-6,${sell ? -10 : 10} h12 z`}
                 fill={sell ? '#ff6472' : '#39f58b'} stroke="#071017" strokeWidth={1}/>
-              <text x={x + (fitsRight ? 9 : -9)} y={y + 10} fill="#fff"
+              <text x={x + (fitsRight ? 9 : -9)} y={y + (sell ? 0 : 10)} fill="#fff"
                 stroke="#071017" strokeWidth={2.5} paintOrder="stroke"
                 textAnchor={fitsRight ? 'start' : 'end'} fontSize={12} fontFamily="monospace" fontWeight={800}>
                 {label}
@@ -497,7 +491,14 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
           )
         })}
 
-        {/* RSI zones */}
+        {/* ── RSI panel ── */}
+        {hasRsi && (
+          <>
+            {/* Panel background */}
+            <rect x={0} y={RY0} width={W} height={RH} fill="rgba(0,0,0,0.2)"/>
+            <line x1={0} y1={RY0} x2={W} y2={RY0} stroke="rgba(255,255,255,0.08)" strokeWidth={1}/>
+
+            {/* RSI zones */}
             {/* Overbought 70 */}
             <line x1={PAD} y1={toRY(70)} x2={W-PAD} y2={toRY(70)}
               stroke="rgba(255,71,87,0.3)" strokeWidth={0.8} strokeDasharray="3,3"/>
