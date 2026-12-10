@@ -61,6 +61,8 @@ const FIELD_MAP = Object.fromEntries(FIELDS.map(f => [f.id, f]))
 
 // Validate what the user can configure before evaluating live market data.
 // "Ready" means syntactically evaluable, NOT that the current candles match.
+export const MAX_CANDLE_OFFSET = 50
+
 function wickWindow(condition) {
   if (condition.histCompare || condition.rangeCheck) {
     return {
@@ -91,8 +93,7 @@ export function validateConditionConfig(cond) {
       return invalid('Enter an optional wick limit greater than zero.')
     }
     const { from, to } = wickWindow(cond)
-    const newest = cond.histCompare ? -1 : 0
-    if (![from, to].every(offset => validIndex(offset, -1000, newest))) {
+    if (![from, to].every(offset => validIndex(offset, -1000, 0))) {
       return invalid('Choose valid candle offsets for the wick condition.')
     }
   }
@@ -112,8 +113,8 @@ export function validateConditionConfig(cond) {
     const ct = cond.histCurrentTo ?? 2
     const pf = cond.histPreviousFrom ?? 3
     const pt = cond.histPreviousTo ?? 20
-    if (![cf, ct, pf, pt].every(value => validIndex(value, 0, 20))) {
-      return invalid('Choose candle indexes between 0 and -20.')
+    if (![cf, ct, pf, pt].every(value => validIndex(value, 0, MAX_CANDLE_OFFSET))) {
+      return invalid(`Choose candle indexes between 0 and -${MAX_CANDLE_OFFSET}.`)
     }
     if (Number(cf) > Number(ct)) return invalid('Recent FROM must be newer than or equal to Recent TO.')
     if (Number(pf) < 1 || Number(pf) <= Number(ct) || Number(pf) > Number(pt)) {
@@ -189,6 +190,12 @@ export function requiredCandleCount(items = []) {
   let maxDepth = 0
   let maxEma = 0
   for (const c of conditions) {
+    const slopeDepth = (Number(c.slopeSkip) || 0) + (Number(c.slopeLen) || 0)
+    const slopeStart = c.histCompare
+      ? Number(c.histCurrentTo ?? 2)
+      : c.rangeCheck
+        ? Math.max(Math.abs(Number(c.rangeFrom ?? -1)), Math.abs(Number(c.rangeTo ?? -5)))
+        : Math.abs(Number(c.lhsOffset) || 0)
     const offsets = [
       Math.abs(Number(c.lhsOffset) || 0),
       Math.abs(Number(c.rhsOffset) || 0),
@@ -196,7 +203,7 @@ export function requiredCandleCount(items = []) {
       Math.abs(Number(c.rangeFrom) || 0),
       Math.abs(Number(c.rangeTo) || 0),
       c.histCompare ? Math.max(Number(c.histCurrentTo) || 0, Number(c.histPreviousTo) || 0) : 0,
-      (Number(c.slopeSkip) || 0) + (Number(c.slopeLen) || 0),
+      c.rhsMode === 'slope' ? slopeStart + slopeDepth : 0,
     ]
     maxDepth = Math.max(maxDepth, ...offsets)
     for (const field of [c.lhsField, c.rhsField]) {
@@ -405,10 +412,10 @@ export function compilePattern(pattern, _htfCandlesMap) {
       // ── Historical range comparison: current window vs older reference window ──
       if (cond.histCompare) {
         if (!cond.op) return null // no hidden comparison direction / no accidental signal
-        const cf = Math.max(0, Math.min(20, Math.round(cond.histCurrentFrom ?? 1)))
-        const ct = Math.max(0, Math.min(20, Math.round(cond.histCurrentTo ?? 2)))
-        const pf = Math.max(1, Math.min(20, Math.round(cond.histPreviousFrom ?? 3)))
-        const pt = Math.max(1, Math.min(20, Math.round(cond.histPreviousTo ?? 20)))
+        const cf = Math.max(0, Math.min(MAX_CANDLE_OFFSET, Math.round(cond.histCurrentFrom ?? 1)))
+        const ct = Math.max(0, Math.min(MAX_CANDLE_OFFSET, Math.round(cond.histCurrentTo ?? 2)))
+        const pf = Math.max(1, Math.min(MAX_CANDLE_OFFSET, Math.round(cond.histPreviousFrom ?? 3)))
+        const pt = Math.max(1, Math.min(MAX_CANDLE_OFFSET, Math.round(cond.histPreviousTo ?? 20)))
         const cStart = Math.min(cf, ct), cEnd = Math.max(cf, ct)
         const pStart = Math.min(pf, pt), pEnd = Math.max(pf, pt)
         if (pStart <= cEnd) return null // reference window must be older and non-overlapping

@@ -1,6 +1,6 @@
 // ─── Pattern Builder v3 ───────────────────────────────────────────────────────
 import React, { useState, useMemo, useRef } from 'react'
-import { compilePattern, condFormula, validateConditionConfig } from '../utils/patternEngine.js'
+import { compilePattern, condFormula, validateConditionConfig, MAX_CANDLE_OFFSET } from '../utils/patternEngine.js'
 import { mirrorCondition } from '../utils/mirrorPattern.js'
 import { explainCondition } from '../utils/conditionExplanation.js'
 import { inspectPatternLogic } from '../utils/patternLogicGuide.js'
@@ -77,6 +77,7 @@ const RANGE_MODES = [
   { id: 'any', label: 'ANY candle passes' },
 ]
 
+const CANDLE_INDEXES = Array.from({ length: MAX_CANDLE_OFFSET + 1 }, (_, i) => i)
 const OFFSETS = Array.from({ length: 11 }, (_, i) =>
   i === 0 ? { v: 0, label: '[0] Current' } : { v: -i, label: `[-${i}] Prev ${i}` }
 )
@@ -140,12 +141,12 @@ function blankCond() {
     slopeLen: 5, slopeSkip: 0, slopeNum: 0, // for slope mode: look-back candles, skip recent candles, threshold %
     // Range check (applies condition to every candle in a window)
     rangeCheck: false,
-    rangeFrom: -1,   // start offset (most recent), e.g. -1
-    rangeTo: -5,     // end offset (oldest), e.g. -5
+    rangeFrom: 0,    // current candle
+    rangeTo: -1,     // previous candle
     rangeMode: 'all', // 'all' | 'any'
     // Historical range comparison: current candles vs an older reference window
     histCompare: false,
-    histCurrentFrom: 1, histCurrentTo: 2,
+    histCurrentFrom: 0, histCurrentTo: 2,
     histPreviousFrom: 3, histPreviousTo: 20,
     histCurrentMatch: 'any', histPreviousMode: 'max',
     // HTF: if set, this condition is evaluated on Higher-Timeframe candles instead
@@ -341,7 +342,25 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
   const isHistCross = cond.histCompare && ['crossUp','crossDown'].includes(cond.op)
   const histStart = cond.histPreviousFrom ?? 3, histEnd = cond.histPreviousTo ?? 20
   const histMid = histStart + Math.ceil((histEnd-histStart+1)/2)-1
-  const candleIndexLabel = n => Number(n) === 0 ? '0 · running' : String(-Number(n))
+  const candleIndexLabel = n => Number(n) === 0 ? '[0] Current' : String(-Number(n))
+  const oldestRecent = MAX_CANDLE_OFFSET - (isHistCross ? 2 : 1)
+  const oldestPreviousFrom = MAX_CANDLE_OFFSET - (isHistCross ? 1 : 0)
+  const olderRangeEnd = from => Math.max(from + (isHistCross ? 1 : 0), cond.histPreviousTo ?? 20)
+  function selectOperator(op) {
+    if (!['crossUp', 'crossDown'].includes(op)) {
+      s('op', op)
+      return
+    }
+    const recentTo = Math.min(cond.histCurrentTo ?? 2, MAX_CANDLE_OFFSET - 2)
+    const previousFrom = Math.min(histStart, MAX_CANDLE_OFFSET - 1)
+    onChange({
+      ...cond, op, rhsMode: 'field',
+      histCurrentFrom: Math.min(cond.histCurrentFrom ?? 1, recentTo),
+      histCurrentTo: recentTo,
+      histPreviousFrom: previousFrom,
+      histPreviousTo: Math.max(previousFrom + 1, histEnd),
+    })
+  }
   const formula = condFormula(cond)
   const validation = validateConditionConfig(cond)
   const ready = cond.enabled && validation.valid && !cond.mirrorReviewReason
@@ -511,15 +530,14 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
                       const historical = mode === 'hist'
                       const multi = mode === 'multi'
                       if (wickLimits) {
-                        const from = historical ? Math.min(-1, cond.rangeFrom ?? -1) : cond.rangeFrom ?? 0
-                        const to = historical ? Math.min(-1, cond.rangeTo ?? -1) : cond.rangeTo ?? -1
-                        onChange({ ...cond, histCompare: historical, rangeCheck: multi, rangeFrom: from, rangeTo: to })
+                        onChange({ ...cond, histCompare: historical, rangeCheck: multi, rangeFrom: cond.rangeFrom ?? 0, rangeTo: cond.rangeTo ?? -1 })
                         return
                       }
                       onChange({
                         ...cond, histCompare: historical, rangeCheck: multi,
                         op: historical || ['crossUp','crossDown','% Diff'].includes(cond.op) ? '' : cond.op,
-                        ...(historical ? {rhsMode: 'field', rhsField: cond.rhsField || cond.lhsField} : {}),
+                        ...(historical ? {histCurrentFrom: cond.histCurrentFrom ?? 0, rhsMode: 'field', rhsField: cond.rhsField || cond.lhsField} : {}),
+                        ...(multi ? {rangeFrom: cond.rangeFrom ?? 0, rangeTo: cond.rangeTo ?? -1} : {}),
                       })
                     }}
                     aria-pressed={!!selected}
@@ -554,7 +572,7 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
                     color: 'var(--text)', borderRadius: 7, padding: '6px 8px', fontSize: 11,
                     fontFamily: 'var(--mono)',
                   }}>
-                    {Array.from({ length: 21 }, (_, i) => -i).filter(v => !(wickLimits && cond.histCompare && v === 0)).map(v => (
+                    {CANDLE_INDEXES.map(i => -i).map(v => (
                       <option key={v} value={v}>[{v}] {v === 0 ? 'Current' : `Prev ${Math.abs(v)}`}</option>
                     ))}
                   </select>
@@ -566,7 +584,7 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
                     color: 'var(--text)', borderRadius: 7, padding: '6px 8px', fontSize: 11,
                     fontFamily: 'var(--mono)',
                   }}>
-                    {Array.from({ length: 21 }, (_, i) => -i).filter(v => !(wickLimits && cond.histCompare && v === 0)).map(v => (
+                    {CANDLE_INDEXES.map(i => -i).map(v => (
                       <option key={v} value={v}>[{v}] {v === 0 ? 'Current' : `Prev ${Math.abs(v)}`}</option>
                     ))}
                   </select>
@@ -639,14 +657,14 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
               <div style={{ display: 'flex', gap: 8 }}>
                 <div style={{ flex: 1 }}>
                   <Lbl>RECENT FROM</Lbl>
-                  <select value={cond.histCurrentFrom ?? 1} onChange={e => { const v=+e.target.value; const ct = Math.max(v, cond.histCurrentTo ?? 2); const pf = Math.max(ct + 1, cond.histPreviousFrom ?? 3); onChange({ ...cond, histCurrentFrom: v, histCurrentTo: ct, histPreviousFrom: pf, histPreviousTo: Math.max(pf, cond.histPreviousTo ?? 20) }) }} style={{ width: '100%', padding: 7, borderRadius: 7, background: 'var(--bg3)', color: 'var(--text)', border: '1px solid var(--border)' }}>
-                    {Array.from({length:19},(_,i)=>i).map(v=><option key={v} value={v}>{candleIndexLabel(v)}</option>)}
+                  <select value={cond.histCurrentFrom ?? 1} onChange={e => { const v=+e.target.value; const ct = Math.max(v, cond.histCurrentTo ?? 2); const pf = Math.max(ct + 1, cond.histPreviousFrom ?? 3); onChange({ ...cond, histCurrentFrom: v, histCurrentTo: ct, histPreviousFrom: pf, histPreviousTo: olderRangeEnd(pf) }) }} style={{ width: '100%', padding: 7, borderRadius: 7, background: 'var(--bg3)', color: 'var(--text)', border: '1px solid var(--border)' }}>
+                    {CANDLE_INDEXES.filter(v => v <= oldestRecent).map(v=><option key={v} value={v}>{candleIndexLabel(v)}</option>)}
                   </select>
                 </div>
                 <div style={{ flex: 1 }}>
                   <Lbl>RECENT TO</Lbl>
-                  <select value={cond.histCurrentTo ?? 2} onChange={e => { const v=+e.target.value; onChange({ ...cond, histCurrentTo: v, histPreviousFrom: Math.max(v + 1, cond.histPreviousFrom ?? 3), histPreviousTo: Math.max(v + 2, cond.histPreviousTo ?? 20) }) }} style={{ width: '100%', padding: 7, borderRadius: 7, background: 'var(--bg3)', color: 'var(--text)', border: '1px solid var(--border)' }}>
-                    {Array.from({length:19},(_,i)=>i).filter(v=>v>=(cond.histCurrentFrom ?? 1)).map(v=><option key={v} value={v}>{candleIndexLabel(v)}</option>)}
+                  <select value={cond.histCurrentTo ?? 2} onChange={e => { const v=+e.target.value; const pf = Math.max(v + 1, cond.histPreviousFrom ?? 3); onChange({ ...cond, histCurrentTo: v, histPreviousFrom: pf, histPreviousTo: olderRangeEnd(pf) }) }} style={{ width: '100%', padding: 7, borderRadius: 7, background: 'var(--bg3)', color: 'var(--text)', border: '1px solid var(--border)' }}>
+                    {CANDLE_INDEXES.filter(v => v <= oldestRecent).filter(v=>v>=(cond.histCurrentFrom ?? 1)).map(v=><option key={v} value={v}>{candleIndexLabel(v)}</option>)}
                   </select>
                 </div>
               </div>
@@ -679,9 +697,7 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
               {(cond.histCompare ? [...OPS, 'crossUp', 'crossDown'] : OPS).map(op => (
                 <Pill key={op} active={cond.op === op}
                   color={op === 'crossDown' ? '#f87171' : color}
-                  onClick={() => ['crossUp','crossDown'].includes(op)
-                    ? onChange({ ...cond, op, rhsMode:'field', histPreviousTo: Math.max(histStart + 1, histEnd) })
-                    : s('op', op)}>
+                  onClick={() => selectOperator(op)}>
                   {cond.histCompare ? ({'>':'Above (>)','>=':'At/above (≥)','<':'Below (<)','<=':'At/below (≤)','=':'Equal (=)','≠':'Not equal (≠)',crossUp:'Cross Up',crossDown:'Cross Down'})[op] : op}
                 </Pill>
               ))}
@@ -703,14 +719,14 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
               <div style={{ display: 'flex', gap: 8 }}>
                 <div style={{ flex: 1 }}>
                   <Lbl>OLDER FROM</Lbl>
-                  <select value={cond.histPreviousFrom ?? 3} onChange={e => { const v=+e.target.value; onChange({ ...cond, histPreviousFrom: v, histPreviousTo: Math.max(v, cond.histPreviousTo ?? 20) }) }} style={{ width: '100%', padding: 7, borderRadius: 7, background: 'var(--bg3)', color: 'var(--text)', border: '1px solid var(--border)' }}>
-                    {Array.from({length:19},(_,i)=>i+1).filter(v=>v>(cond.histCurrentTo ?? 2)).map(v=><option key={v} value={v}>{candleIndexLabel(v)}</option>)}
+                  <select value={cond.histPreviousFrom ?? 3} onChange={e => { const v=+e.target.value; onChange({ ...cond, histPreviousFrom: v, histPreviousTo: olderRangeEnd(v) }) }} style={{ width: '100%', padding: 7, borderRadius: 7, background: 'var(--bg3)', color: 'var(--text)', border: '1px solid var(--border)' }}>
+                    {CANDLE_INDEXES.filter(v => v > (cond.histCurrentTo ?? 2) && v <= oldestPreviousFrom).map(v=><option key={v} value={v}>{candleIndexLabel(v)}</option>)}
                   </select>
                 </div>
                 <div style={{ flex: 1 }}>
                   <Lbl>OLDER TO</Lbl>
                   <select value={cond.histPreviousTo ?? 20} onChange={e => s('histPreviousTo', +e.target.value)} style={{ width: '100%', padding: 7, borderRadius: 7, background: 'var(--bg3)', color: 'var(--text)', border: '1px solid var(--border)' }}>
-                    {Array.from({length:20},(_,i)=>i+1).filter(v=>v>=(cond.histPreviousFrom ?? 3)).map(v=><option key={v} value={v}>{candleIndexLabel(v)}</option>)}
+                    {CANDLE_INDEXES.filter(v => v >= (cond.histPreviousFrom ?? 3) + (isHistCross ? 1 : 0)).map(v=><option key={v} value={v}>{candleIndexLabel(v)}</option>)}
                   </select>
                 </div>
               </div>
@@ -855,13 +871,13 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
                       }}>{cond.slopeLen ?? 5}</span>
                     </div>
                     <input
-                      type="range" min={1} max={20} step={1}
+                      type="range" min={1} max={MAX_CANDLE_OFFSET} step={1}
                       value={cond.slopeLen ?? 5}
                       onChange={e => s('slopeLen', parseInt(e.target.value))}
                       style={{ width: '100%', accentColor: color, cursor: 'pointer' }}
                     />
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: 'var(--text3)', fontFamily: 'var(--mono)', marginTop: 2 }}>
-                      <span>1</span><span>5</span><span>10</span><span>15</span><span>20</span>
+                      <span>1</span><span>10</span><span>20</span><span>30</span><span>40</span><span>{MAX_CANDLE_OFFSET}</span>
                     </div>
                   </div>
                   <div style={{ flex: 1, minWidth: 140 }}>
@@ -876,13 +892,13 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
                       }}>{cond.slopeSkip ?? 0}</span>
                     </div>
                     <input
-                      type="range" min={0} max={10} step={1}
+                      type="range" min={0} max={MAX_CANDLE_OFFSET} step={1}
                       value={cond.slopeSkip ?? 0}
                       onChange={e => s('slopeSkip', parseInt(e.target.value))}
                       style={{ width: '100%', accentColor: color, cursor: 'pointer' }}
                     />
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: 'var(--text3)', fontFamily: 'var(--mono)', marginTop: 2 }}>
-                      <span>0</span><span>2</span><span>4</span><span>6</span><span>8</span><span>10</span>
+                      <span>0</span><span>10</span><span>20</span><span>30</span><span>40</span><span>{MAX_CANDLE_OFFSET}</span>
                     </div>
                   </div>
                   <div>
@@ -1050,16 +1066,10 @@ function normalizePattern(p) {
 }
 
 // ── Pattern editor ────────────────────────────────────────────────────────────
-function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPattern, onCopyPattern, onCopyToTimeframe, defaultOpen, allPatternNames, onOpenChange, outerStyle }) {
+function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPattern, onCopyPattern, onCopyToTimeframe, open, allPatternNames, onOpenChange, outerStyle }) {
   // Stamp missing fields (id, htfTf, etc.) onto conditions from old saved patterns
   const pattern = React.useMemo(() => normalizePattern(rawPattern), [rawPattern])
   function wrappedOnChange(updated) { onChange(normalizePattern(updated)) }
-  const [open, setOpenRaw] = useState(!!defaultOpen)
-  function setOpen(v) {
-    const next = typeof v === 'function' ? v(open) : v
-    setOpenRaw(next)
-    onOpenChange?.(next)
-  }
   const [openCondIds, setOpenCondIds] = useState(new Set())
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [lockPopup, setLockPopup] = useState(false)
@@ -1076,18 +1086,6 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
     ? pattern.name.replace(/bull/gi, 'Bear').replace(/buy/gi, 'Sell').replace(/long/gi, 'Short') || `${pattern.name} Mirror`
     : pattern.name.replace(/bear/gi, 'Bull').replace(/sell/gi, 'Buy').replace(/short/gi, 'Long') || `${pattern.name} Mirror`
   const color = pattern.side === 'bull' ? G : R
-  const nameRef = React.useRef(null)
-
-  React.useEffect(() => {
-    if (defaultOpen && nameRef.current) {
-      const t = setTimeout(() => {
-        nameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-        nameRef.current?.focus()
-        nameRef.current?.select()
-      }, 120)
-      return () => clearTimeout(t)
-    }
-  }, [])
 
   React.useEffect(() => {
     if (mirrorPopup) {
@@ -1153,7 +1151,7 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
   const active = pattern.conditions.filter(c => c.enabled).length
   const logicGuide = inspectPatternLogic(pattern)
   return (
-    <div style={{ position: 'relative', borderRadius: 13, overflow: 'hidden', ...outerStyle }}>
+    <div style={{ position: 'relative', borderRadius: 13, overflow: 'hidden', ...(open && { height: '100%' }), ...outerStyle }}>
 
       {/* ── Mirror rename popup ── */}
       {mirrorPopup && (
@@ -1320,7 +1318,7 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
             <div style={{ height: 1, background: 'rgba(255,200,0,0.2)', marginBottom: 16 }} />
             <div style={{ display: 'flex', gap: 8 }}>
               <button
-                onClick={() => { s('locked', false); setLockPopup(false); setOpen(true) }}
+                onClick={() => { s('locked', false); setLockPopup(false); onOpenChange(true) }}
                 style={{
                   flex: 1, padding: '12px', borderRadius: 10, cursor: 'pointer',
                   fontFamily: 'var(--mono)', fontWeight: 800, fontSize: 13,
@@ -1342,6 +1340,7 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
       )}
 
     <div style={{
+      ...(open && { height: '100%', display: 'flex', flexDirection: 'column' }),
       borderRadius: 0,
       border: 'none',
       background: pattern.locked ? 'rgba(255,200,0,0.04)' : pattern.enabled ? (pattern.side==='bull'?'rgba(0,230,118,0.06)':'rgba(255,60,80,0.06)') : 'var(--bg1)',
@@ -1352,9 +1351,9 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
     }}>
       {/* Header — icon + name + subtitle + lock + toggle only */}
       <div
-        onClick={() => pattern.locked ? setLockPopup(true) : setOpen(o => !o)}
+        onClick={open ? undefined : () => pattern.locked ? setLockPopup(true) : onOpenChange(true)}
         style={{
-          display: 'flex', alignItems: 'center', gap: 9, padding: '12px 13px', cursor: 'pointer',
+          display: 'flex', alignItems: 'center', gap: 9, padding: '12px 13px', flexShrink: 0, cursor: open ? 'default' : 'pointer',
           background: pattern.side === 'bull'
             ? pattern.enabled ? 'rgba(0,230,118,0.08)' : 'rgba(0,230,118,0.03)'
             : pattern.enabled ? 'rgba(255,60,80,0.08)' : 'rgba(255,60,80,0.03)',
@@ -1410,15 +1409,23 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
           </div>
         </div>
 
-        <span style={{ color: pattern.locked ? 'rgba(255,200,0,0.6)' : 'var(--text3)', fontSize: 12, flexShrink: 0 }}>
-          {pattern.locked ? '' : open ? '▲' : '▼'}
-        </span>
+        {open ? (
+          <button type="button" onClick={() => onOpenChange(false)}
+            style={{ flexShrink: 0, minHeight: 36, padding: '0 10px', cursor: 'pointer', borderRadius: 7,
+              border: '1px solid var(--border2)', background: 'var(--bg2)', color: 'var(--text)' }}>
+            Close
+          </button>
+        ) : !pattern.locked && (
+          <button type="button" aria-label={`Edit ${pattern.name}`}
+            onClick={event => { event.stopPropagation(); onOpenChange(true) }}
+            style={{ border: 0, background: 'none', color: 'var(--text3)', cursor: 'pointer' }}>▼</button>
+        )}
       </div>
 
       {/* Action bar — mirror / copy / 👁 preview / delete */}
       {!pattern.locked && (
         <div style={{
-          display: 'flex', alignItems: 'center', gap: 8, padding: '6px 13px 8px',
+          display: 'flex', alignItems: 'center', gap: 8, padding: '6px 13px 8px', flexShrink: 0, flexWrap: 'wrap',
           borderTop: `1px solid ${color}22`,
           background: 'rgba(0,0,0,0.12)',
         }} onClick={e => e.stopPropagation()}>
@@ -1677,7 +1684,7 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
       )}
 
       {open && !pattern.locked && (
-        <div style={{ borderTop: '1px solid var(--border)', padding: '13px', display: 'flex', flexDirection: 'column', gap: 13 }}>
+        <div className="pattern-editor-scroll" style={{ borderTop: '1px solid var(--border)', padding: '13px', display: 'flex', flexDirection: 'column', gap: 13, flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehaviorY: 'contain' }}>
 
           {/* Name + icon */}
           <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
@@ -1687,12 +1694,11 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
             </div>
             <div style={{ flex: 1, minWidth: 140 }}>
               <Lbl>NAME</Lbl>
-              <input ref={nameRef} value={pattern.name} onChange={e => s('name', e.target.value)} style={{
+              <input value={pattern.name} onChange={e => s('name', e.target.value)} style={{
                 width: '100%', boxSizing: 'border-box',
-                background: 'var(--bg3)', border: `1.5px solid ${defaultOpen ? BLU + 'cc' : 'var(--border2)'}`,
+                background: 'var(--bg3)', border: '1.5px solid var(--border2)',
                 color: 'var(--text)', borderRadius: 8, padding: '8px 10px',
                 fontSize: 13, fontWeight: 700,
-                boxShadow: defaultOpen ? `0 0 0 2px ${BLU}33` : 'none',
                 transition: 'border .3s, box-shadow .3s',
               }} />
             </div>
@@ -1943,8 +1949,21 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
 export default function PatternBuilderTab({ settings, update, createPatternRequest, onCreatePatternRequestHandled }) {
   const patterns = useMemo(() => settings.customPatterns || [], [settings.customPatterns])
   const trash    = useMemo(() => settings.deletedPatterns || [], [settings.deletedPatterns])
-  const [newId, setNewId] = useState(null)
   const [openPatternId, setOpenPatternId] = useState(null)
+  const editingPattern = patterns.find(p => p.id === openPatternId && !p.locked)
+  const builderRef = useRef(null)
+  const listScroll = useRef(0)
+
+  function openPattern(id) {
+    if (!editingPattern) listScroll.current = builderRef.current?.closest('main')?.scrollTop ?? 0
+    setOpenPatternId(id)
+  }
+
+  React.useLayoutEffect(() => {
+    const main = builderRef.current?.closest('main')
+    if (!main) return
+    main.scrollTop = editingPattern ? 0 : listScroll.current
+  }, [editingPattern?.id])
   const [trashOpen, setTrashOpen] = useState(false)
   const [confirmPurgeId, setConfirmPurgeId] = useState(null)
   const [confirmPurgeAll, setConfirmPurgeAll] = useState(false)
@@ -2001,13 +2020,12 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
     // A new condition must be set deliberately, not accidentally emit signals
     // using the starter EMA example before the user finishes configuring it.
     p.conditions = [{ ...p.conditions[0], op: '' }]
-    setNewId(p.id)
-    setOpenPatternId(p.id)
+    openPattern(p.id)
     savePatterns([...patternsRef.current, p])
     onCreatePatternRequestHandled?.()
   }, [createPatternRequest?.id])
 
-  function add() { const p = blankPattern(); setNewId(p.id); setOpenPatternId(p.id); savePatterns([...patterns, p]) }
+  function add() { const p = blankPattern(); openPattern(p.id); savePatterns([...patterns, p]) }
 
   const tfCopySource = patterns.find(p => p.id === tfCopySourceId) || null
   function openTimeframeCopy(sourcePattern) {
@@ -2031,7 +2049,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
     }
     const copied = { ...tfCopySource, id:`custom_${uid()}`, name, tfs:[tfCopyTargetTf], conditions:(tfCopySource.conditions||[]).map(cond=>({...cond,id:uid(),htfTf:cond.htfTf && sourceTf && cond.htfTf===sourceTf ? tfCopyTargetTf : cond.htfTf})), createdAt:Date.now(), hiddenInBuilder:false }
     const next = [...patterns, copied]
-    savePatterns(next); setNewId(copied.id); setOpenPatternId(copied.id); setTfCopyOpen(false)
+    savePatterns(next); openPattern(copied.id); setTfCopyOpen(false)
   }
 
   // upd() is called on every keystroke (name input, condition values).
@@ -2049,6 +2067,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
     const newTrash = [removed, ...trash].slice(0, 50)
     const newPats  = patterns.filter((_, j) => j !== i)
     saveBoth(newPats, newTrash)
+    if (removed.id === openPatternId) setOpenPatternId(null)
   }
 
   function restore(i) {
@@ -2089,7 +2108,6 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
     }
     const ps = [...patterns]
     ps.splice(i + 1, 0, mirrored)
-    setNewId(null)
     savePatterns(ps)
   }
 
@@ -2105,7 +2123,6 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
     }
     const ps = [...patterns]
     ps.splice(i + 1, 0, copy)
-    setNewId(null)
     savePatterns(ps)
   }
 
@@ -2257,8 +2274,38 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
     e.target.value = ''
   }
 
+  function renderPattern(p, origIdx, open) {
+    return (
+      <PatternEditor
+        key={p.id} pattern={p} open={open}
+        onChange={np => upd(origIdx, np)} onDelete={() => del(origIdx)}
+        onMirrorPattern={(name) => mirrorPattern(origIdx, name)}
+        onCopyPattern={(name) => copyPattern(origIdx, name)}
+        onCopyToTimeframe={openTimeframeCopy}
+        allPatternNames={patterns.map(x => x.name)}
+        onOpenChange={(isNowOpen) => isNowOpen ? openPattern(p.id) : setOpenPatternId(null)}
+        outerStyle={{
+          border: p.locked
+            ? '2px solid rgba(255,200,0,0.9)'
+            : p.enabled
+              ? (p.side==='bull' ? '2px solid #00e676' : '2px solid #ff4757')
+              : (p.side==='bull' ? '2px solid rgba(0,230,118,0.35)' : '2px solid rgba(255,71,87,0.35)'),
+          boxShadow: p.locked
+            ? '0 0 16px rgba(255,200,0,0.5)'
+            : p.enabled
+              ? (p.side==='bull'
+                  ? '0 0 14px rgba(0,230,118,0.6), inset 0 0 10px rgba(0,230,118,0.08)'
+                  : '0 0 14px rgba(255,71,87,0.6), inset 0 0 10px rgba(255,71,87,0.08)')
+              : (p.side==='bull' ? '0 0 4px rgba(0,230,118,0.2)' : '0 0 4px rgba(255,71,87,0.2)'),
+        }}
+      />
+    )
+  }
+
   return (
-    <div style={{ padding: '14px 10px 90px', maxWidth: 620, margin: '0 auto' }}>
+    <div ref={builderRef} className={editingPattern ? 'pattern-builder-focused' : undefined}
+      style={{ padding: editingPattern ? '0 4px' : '14px 10px 90px', maxWidth: 620, margin: '0 auto' }}>
+      {editingPattern && renderPattern(editingPattern, patterns.indexOf(editingPattern), true)}
 
       {/* ── Export mode popup ── */}
       {exportPopup && (() => {
@@ -2426,6 +2473,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
         </>
       )}
 
+      {!editingPattern && (<>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <div>
@@ -2600,25 +2648,17 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
                 const col = isBull ? 'var(--green)' : 'var(--red)'
                 const bd  = isBull ? 'rgba(0,230,118,0.4)' : 'rgba(255,60,80,0.4)'
                 const bg  = isBull ? 'rgba(0,230,118,0.08)' : 'rgba(255,60,80,0.08)'
-                const isActive = openPatternId === p.id
                 return (
                   <button
                     key={p.id}
-                    onClick={() => {
-                      setOpenPatternId(p.id)
-                      // Scroll to pattern card
-                      setTimeout(() => {
-                        const el = document.getElementById(`pattern-card-${p.id}`)
-                        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                      }, 60)
-                    }}
+                    onClick={() => openPattern(p.id)}
                     style={{
                       display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0,
                       padding: '5px 10px', borderRadius: 20, cursor: 'pointer',
-                      border: `1.5px solid ${isActive ? bd : 'var(--border)'}`,
-                      background: isActive ? bg : 'var(--bg2)',
-                      color: isActive ? col : 'var(--text3)',
-                      fontSize: 11, fontFamily: 'var(--mono)', fontWeight: isActive ? 800 : 400,
+                      border: `1.5px solid ${bd}`,
+                      background: bg,
+                      color: col,
+                      fontSize: 11, fontFamily: 'var(--mono)', fontWeight: 700,
                       whiteSpace: 'nowrap', maxWidth: 140, transition: 'all .12s',
                     }}
                   >
@@ -2642,12 +2682,10 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
             {patterns.filter(p => !p.locked).map((p, i, visibleList) => {
               // Keep original index for operations
               const origIdx = patterns.indexOf(p)
-              const isOpen = openPatternId === p.id
               return (
               <div key={p.id} id={`pattern-card-${p.id}`} style={{ display: 'flex', alignItems: 'stretch', gap: 0 }}>
 
                 {/* ── Left gutter — outside the border ── */}
-                {!isOpen && (
                 <div style={{
                   flexShrink: 0, width: 28,
                   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -2713,33 +2751,10 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
                     </>
                   )}
                 </div>
-                )}
 
                 {/* ── Pattern card — border via outerStyle prop ── */}
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <PatternEditor
-                    key={p.id} pattern={p} defaultOpen={p.id === newId || p.id === openPatternId}
-                    onChange={np => upd(origIdx, np)} onDelete={() => del(origIdx)}
-                    onMirrorPattern={(name) => mirrorPattern(origIdx, name)}
-                    onCopyPattern={(name) => copyPattern(origIdx, name)}
-                    onCopyToTimeframe={openTimeframeCopy}
-                    allPatternNames={patterns.map(x => x.name)}
-                    onOpenChange={(isNowOpen) => setOpenPatternId(isNowOpen ? p.id : null)}
-                    outerStyle={{
-                      border: p.locked
-                        ? '2px solid rgba(255,200,0,0.9)'
-                        : p.enabled
-                          ? (p.side==='bull' ? '2px solid #00e676' : '2px solid #ff4757')
-                          : (p.side==='bull' ? '2px solid rgba(0,230,118,0.35)' : '2px solid rgba(255,71,87,0.35)'),
-                      boxShadow: p.locked
-                        ? '0 0 16px rgba(255,200,0,0.5)'
-                        : p.enabled
-                          ? (p.side==='bull'
-                              ? '0 0 14px rgba(0,230,118,0.6), inset 0 0 10px rgba(0,230,118,0.08)'
-                              : '0 0 14px rgba(255,71,87,0.6), inset 0 0 10px rgba(255,71,87,0.08)')
-                          : (p.side==='bull' ? '0 0 4px rgba(0,230,118,0.2)' : '0 0 4px rgba(255,71,87,0.2)'),
-                    }}
-                  />
+                  {renderPattern(p, origIdx, false)}
                 </div>
               </div>
             )})}
@@ -2965,6 +2980,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
           </div>
         )}
       </div>
+      </>)}
     </div>
   )
 }
