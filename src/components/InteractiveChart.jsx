@@ -1,0 +1,152 @@
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { attachIndicators, fetchDeltaCandles } from '../utils/deltaScanner.js'
+import { fetchCandles, intervalToMs } from '../utils/scanner.js'
+
+const intervals = {'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','4h':'240','1d':'D'}
+const row = {display:'flex',gap:6,overflowX:'auto',flexShrink:0,alignItems:'center',whiteSpace:'nowrap',padding:'4px 0'}
+const clamp = (v,min,max) => Math.max(min,Math.min(max,v))
+const price = n => Number.isFinite(n) ? Number(n.toPrecision(6)).toString() : '—'
+
+function useChartData(alert, tf, live, retry) {
+  const [data,setData] = useState(null)
+  const [status,setStatus] = useState('Loading')
+  useEffect(() => {
+    let active = true, ws, reconnect, heartbeat, frame
+    const controller = new AbortController()
+    const publish = (bars) => { if(active) setData({tf,bars:[...bars]}) }
+    setStatus('Loading')
+    if (!live) {
+      const saved = alert.details?.run
+      const same = tf === (alert.details?.chartTimeframe || alert.timeframe)
+      const fetcher = /^(STOCK|ITICK):/.test(alert.symbol) ? fetchCandles : fetchDeltaCandles
+      Promise.resolve().then(async () => {
+        if (same && saved?.length >= 2 && (alert.symbol==='WEBPUSH' || Number.isFinite(saved.at(-1)?.ema40))) return saved
+        try { const result=await fetcher(alert.symbol,tf,400); return result?.length?result:(same?saved:null) } catch(error) { if(same && saved?.length)return saved; throw error }
+      }).then(bars => {
+        if (!active) return
+        if (!bars?.length) throw Error()
+        publish(bars); setStatus('')
+      }).catch(()=>active && setStatus('Chart unavailable'))
+    } else {
+      const connect = () => {
+        let bars, pending = [], snapshotTime = 0
+        ws = new WebSocket('wss://stream.bybit.com/v5/public/linear')
+        const socket = ws
+        const valid = () => active && socket === ws && socket.readyState === 1
+        const apply = trade => {
+          const time = Math.floor(Number(trade.T)/intervalToMs(tf))*intervalToMs(tf)
+          const p = Number(trade.p), last = bars.at(-1)
+          if (!(p>0) || !Number.isFinite(time) || time<last.time || trade.T <= snapshotTime) return
+          if(time>last.time) bars.push({time,open:p,high:p,low:p,close:p,volume:Number(trade.v)})
+          else bars[bars.length-1]={...last,high:Math.max(last.high,p),low:Math.min(last.low,p),close:p,volume:last.volume+Number(trade.v)}
+          if(bars.length>1000) bars.shift()
+        }
+        socket.onopen = () => {
+          socket.send(JSON.stringify({op:'subscribe',args:['publicTrade.'+alert.symbol]}))
+          heartbeat=setInterval(()=>valid() && socket.send('{"op":"ping"}'),20000)
+        }
+        socket.onmessage = async event => {
+          if(!valid()) return
+          try {
+            const msg=JSON.parse(event.data)
+            if(msg.op==='subscribe') {
+              if(!msg.success) throw Error()
+              const url=new URL('https://api.bybit.com/v5/market/kline')
+              url.search=new URLSearchParams({category:'linear',symbol:alert.symbol,interval:intervals[tf],limit:'600'})
+              const result=await (await fetch(url,{signal:controller.signal})).json()
+              if(!valid()) return
+              if(result.retCode!==0 || !result.result?.list?.length) throw Error()
+              bars=result.result.list.map(([t,o,h,l,c,v])=>({time:+t,open:+o,high:+h,low:+l,close:+c,volume:+v})).reverse()
+              snapshotTime=Number(result.time)||0
+              pending.forEach(apply); pending=[]
+              publish(attachIndicators(bars)); setStatus('')
+            } else if(msg.topic==='publicTrade.'+alert.symbol) {
+              if(!bars) {pending.push(...msg.data); return}
+              msg.data.forEach(apply)
+              if(!frame) frame=requestAnimationFrame(()=>{frame=0;if(valid()) publish(attachIndicators(bars))})
+            }
+          } catch {if(valid()){socket.onclose=null;socket.close();clearInterval(heartbeat);setStatus('Chart unavailable')}}
+        }
+        socket.onerror=()=>socket.close()
+        socket.onclose=()=>{clearInterval(heartbeat);cancelAnimationFrame(frame);frame=0;if(active){setStatus('Reconnecting');reconnect=setTimeout(connect,2500)}}
+      }
+      connect()
+    }
+    return ()=>{active=false;controller.abort();clearInterval(heartbeat);clearTimeout(reconnect);cancelAnimationFrame(frame);ws?.close()}
+  },[alert.symbol,alert.timeframe,alert.details,tf,live,retry])
+  return {data,status}
+}
+
+export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
+  const [tf,setTf]=useState(['1m','3m','5m'].includes(alert.timeframe)?'5m':alert.timeframe==='Day'?'1d':alert.timeframe)
+  const [live,setLive]=useState(false), [retry,setRetry]=useState(0), [hidden,setHidden]=useState({})
+  const [anchor,setAnchor]=useState(null), [bounds,setBounds]=useState(null), [info,setInfo]=useState('')
+  const [mode,setMode]=useState('price')
+  const plot=useRef(null), gesture=useRef(null), timer=useRef(null)
+  const [size,setSize]=useState({w:360,h:380})
+  const {data,status}=useChartData(alert,tf,live,retry)
+  useEffect(()=>{const el=plot.current;if(!el)return;const obs=new ResizeObserver(([e])=>setSize({w:e.contentRect.width,h:e.contentRect.height}));obs.observe(el);return ()=>{obs.disconnect();clearTimeout(timer.current)}},[live])
+  useEffect(()=>{if(!live)return;const exit=e=>{if(e.key==='Escape'){e.stopImmediatePropagation();setLive(false)}};window.addEventListener('keydown',exit,true);return ()=>window.removeEventListener('keydown',exit,true)},[live])
+  const bars=data?.bars||[], actual=data?.tf||tf
+  const count=clamp(Math.floor((size.w-84)/8),18,140)
+  const index=anchor===null?bars.length-1:bars.findIndex(b=>b.time>=anchor)
+  const end=Math.min(bars.length,Math.max(count,index+1)), start=Math.max(0,end-count)
+  const visible=bars.slice(start,end), defs=emaDefs(actual), enabled=defs.filter(d=>!hidden[d.key])
+  const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-75, bottom=h-65
+  const step=(right-22)/Math.max(visible.length,1), x=i=>10+(i+.5)*step
+  const transform=p=>mode==='log'?Math.log(Math.max(p,1e-15)):p
+  const inverse=p=>mode==='log'?Math.exp(p):p
+  const values=visible.flatMap(b=>[b.low,b.high,...enabled.map(d=>b[d.key])]).filter(Number.isFinite).map(transform)
+  const lo=values.length?Math.min(...values):0, hi=values.length?Math.max(...values):1
+  const span=Math.max(hi-lo,Math.abs(hi)*.001,1e-12)
+  const [low,high]=bounds||[lo-span*.16,hi+span*.16]
+  const y=p=>bottom-(transform(p)-low)/(high-low)*(bottom-10)
+  const label=p=>mode==='%'&&visible[0]?.open?((p/visible[0].open-1)*100).toFixed(2)+'%':price(p)
+  function down(e){
+    const rect=plot.current.getBoundingClientRect(), px=e.clientX-rect.left
+    const i=clamp(Math.floor((px-10)/step),0,visible.length-1)
+    gesture.current={x:e.clientX,y:e.clientY,end,low,high,axis:px>=right,id:e.pointerId}
+    e.currentTarget.setPointerCapture(e.pointerId)
+    clearTimeout(timer.current)
+    if(px<right && visible[i])timer.current=setTimeout(()=>{const b=visible[i];setInfo([new Date(b.time).toLocaleString(),'O '+price(b.open),'H '+price(b.high),'L '+price(b.low),'C '+price(b.close),...enabled.map(d=>d.label+' '+price(b[d.key]))].join(' · '))},420)
+  }
+  function move(e){
+    const g=gesture.current;if(!g||g.id!==e.pointerId)return
+    const dx=e.clientX-g.x, dy=e.clientY-g.y
+    if(Math.abs(dx)+Math.abs(dy)<4)return
+    clearTimeout(timer.current);setInfo('')
+    const range=g.high-g.low, mid=(g.high+g.low)/2
+    if(g.axis){const half=range*.5*Math.exp(clamp(dy/160,-5,5));setBounds([mid-half,mid+half])}
+    else {
+      const n=clamp(g.end-Math.round(dx/step),Math.min(count,bars.length),bars.length)
+      if(Math.abs(dx)>3)setAnchor(n===bars.length?null:bars[n-1]?.time)
+      if(Math.abs(dy)>3){const delta=dy*range/(bottom-10);setBounds([g.low+delta,g.high+delta])}
+    }
+  }
+  function reset(){setAnchor(null);setBounds(null);setInfo('')}
+  const allowLive=/^[A-Z0-9]+USDT$/.test(alert.symbol)
+  const button=(text,fn,on=false)=><button type="button" key={text} className="btn-small" aria-pressed={on} style={{flexShrink:0,minHeight:34,color:on?'var(--lime)':undefined}} onClick={fn}>{text}</button>
+  const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(9px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
+    <div style={{...row,justifyContent:'space-between'}}><strong>{alert.symbol} · {actual}</strong>{allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}</div>
+    <div style={row} aria-label="Chart timeframe">{Object.keys(intervals).map(t=>button(t,()=>{if(tf!==t){reset();setTf(t)}},tf===t))}</div>
+    <div style={row} aria-label="Chart indicators">{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,padding:'4px 6px'}}><input type="checkbox" checked={!hidden[d.key]} style={{accentColor:d.color}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!prev[d.key]}))}/> {d.label}</label>)}</div>
+    <div ref={plot} style={{position:'relative',height:live?undefined:350,flex:live?1:undefined,minHeight:100,overflow:'hidden'}}>
+    <svg width="100%" height="100%" style={{touchAction:'none',display:'block'}} onPointerDown={down} onPointerMove={move} onPointerUp={()=>{clearTimeout(timer.current);gesture.current=null}} onPointerCancel={()=>{clearTimeout(timer.current);gesture.current=null}}>
+      {Array.from({length:6},(_,i)=>{const value=low+(high-low)*i/5, py=y(inverse(value));return <g key={i}><path d={'M8 '+py+' H'+right} stroke="#28313c"/><text x={right+4} y={py+4} fill="#aebdca" fontSize="10">{label(inverse(value))}</text></g>})}
+      <svg width={right} height={bottom+1} overflow="hidden">
+      {enabled.map(d=><polyline key={d.key} fill="none" stroke={d.color} strokeWidth="1.5" points={visible.map((b,i)=>Number.isFinite(b[d.key])?x(i)+','+y(b[d.key]):'').join(' ')}/>)}
+      {visible.map((b,i)=>{const col=b.close>=b.open?'#22cf92':'#fc576c';return <g key={b.time} stroke={col}><line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)}/><rect fill={col} x={x(i)-step*.28} width={step*.56} y={Math.min(y(b.open),y(b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/></g>})}
+      {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={x(m.index)} y={m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14} fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}>{m.sell?'▼':'▲'}{m.label}</text>)}
+      </svg>
+      <polyline fill="none" stroke="#b388ff" points={visible.map((b,i)=>Number.isFinite(b.rsi14)?x(i)+','+(h-21-b.rsi14*.32):'').join(' ')}/>
+      <text x={right+4} y={h-32} fill="#b388ff" fontSize="10">RSI 14</text>
+      {[0,Math.floor(visible.length/2),visible.length-1].filter((i,j,a)=>i>=0&&a.indexOf(i)===j&&visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-20)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
+    </svg>
+    {(status||actual!==tf)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+tf+'…'}</>}</div>}
+    {info&&<button onClick={()=>setInfo('')} style={{position:'absolute',top:4,left:6,right:6,background:'#162331',color:'white',padding:6}}>{info}</button>}
+    </div>
+    <div style={{...row,justifyContent:'flex-end'}}>{live&&<small style={{marginRight:'auto'}}>Bybit · Last trade</small>}{anchor!==null&&button('Latest →',reset)}{['%','log'].map(m=>button(m,()=>{setMode(mode===m?'price':m);setBounds(null)},mode===m))}{button('Auto',()=>setBounds(null),!bounds)}</div>
+  </section>
+  return live?createPortal(content,document.body):content
+}
