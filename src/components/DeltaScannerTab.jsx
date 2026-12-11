@@ -544,11 +544,13 @@ function ResultChart({ alert }) {
 }
 
 function DetailSheet({ alert: a, onClose, onSwipe }) {
+  const [panel,setPanel] = useState('Chart')
   const cardRef = useRef(null)
   const swipeStart = useRef(null)
   const swipeDirection = useRef(0)
   const resultId = a ? deltaResultKey(a) : null
   useEffect(() => {
+    setPanel('Chart')
     const card = cardRef.current
     const direction = swipeDirection.current
     swipeDirection.current = 0
@@ -597,9 +599,9 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
   const gainStr = d.gainPct != null ? `${gainPct >= 0 ? '+' : ''}${d.gainPct}%` : null
 
   const StatBox = ({ label, value, valColor }) => (
-    <div style={{ background:'var(--bg2)', borderRadius:10, padding:'10px 14px', border:'1px solid var(--border)' }}>
+    <div style={{ background:'var(--bg2)', borderRadius:10, padding:'6px 8px', border:'1px solid var(--border)' }}>
       <div style={{ fontSize:9, fontFamily:'var(--mono)', color:'var(--text3)', marginBottom:4, letterSpacing:'.08em' }}>{label}</div>
-      <div style={{ fontFamily:'var(--mono)', fontWeight:800, fontSize:17, color: valColor || 'var(--text)', letterSpacing:'-.01em' }}>
+      <div style={{ fontFamily:'var(--mono)', fontWeight:800, fontSize:14, color: valColor || 'var(--text)', letterSpacing:'-.01em' }}>
         {value ?? '—'}
       </div>
     </div>
@@ -608,17 +610,22 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
   return (
     <>
       <div onClick={onClose} style={{position:'fixed', inset:0, zIndex:499, background:'rgba(0,0,0,0.72)', backdropFilter:'blur(5px)'}}/>
-      <div ref={cardRef}
+      <div ref={cardRef} className="signal-detail-screen" role="dialog" aria-modal="true" aria-label="Signal details"
         onPointerDown={startSwipe} onPointerUp={finishSwipe}
         onPointerCancel={() => { swipeStart.current = null }}
         style={{
-        touchAction: 'pan-y pinch-zoom',
-        position:'fixed', bottom:0, left:0, right:0, zIndex:500,
-        background:'var(--bg1)', borderRadius:'22px 22px 0 0',
-        border:`1px solid ${bd}`, maxHeight:'88vh', overflow:'auto', paddingBottom:44,
+        position:'fixed', inset:0, zIndex:500, background:'var(--bg1)', overflow:'hidden',
+        display:'flex', flexDirection:'column', boxSizing:'border-box',
+        padding:'max(6px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))',
       }}>
-        <div style={{width:38, height:4, borderRadius:2, background:'var(--border2)', margin:'12px auto 0'}}/>
-        <div style={{padding:'14px 16px 0'}}>
+        <style>{`
+          .signal-detail-screen [data-interactive-chart]{height:100%;display:flex;flex-direction:column}
+          .signal-detail-screen [data-interactive-chart]>div:first-child{position:absolute;right:0;bottom:100%;height:36px;box-sizing:border-box}
+          .signal-detail-screen [data-interactive-chart]>div:first-child strong{display:none}
+          .signal-detail-screen [data-interactive-chart]>div:has(>svg){flex:1;min-height:0!important;height:auto!important}
+          .signal-detail-screen .result-card-header{flex-shrink:0;margin-bottom:2px}
+        `}</style>
+        <div style={{display:'flex',flexDirection:'column',flex:1,minHeight:0}}>
 
           {/* Header */}
           <div className="result-card-header">
@@ -644,10 +651,16 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
             </div>
           </div>
 
+          <div role="group" aria-label="Signal view" style={{display:'flex',alignItems:'center',gap:12,height:36,flexShrink:0,borderBottom:'1px solid var(--border)'}}>
+            {['Chart','Details'].map(name=><button key={name} type="button" className="btn-small" aria-pressed={panel===name} onClick={()=>setPanel(name)} style={{color:panel===name?'var(--lime)':undefined}}>{name}</button>)}
+          </div>
+          <div style={{position:'relative',flex:1,minHeight:0,display:panel==='Chart'?'block':'none'}}>
           <ResultChart key={`${a.symbol}:${a.timeframe}:${a.id ?? a.time}`} alert={a}/>
 
+          </div>
+          <div hidden={panel!=='Details'} style={{overflowY:'auto',minHeight:0,paddingTop:8}}>
           {/* Stat grid */}
-          <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:8, marginBottom:12}}>
+          <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,98px),1fr))', gap:6, marginBottom:12}}>
             {a.dailyChangePct != null && <StatBox label="24H CHANGE" value={Number(a.dailyChangePct).toFixed(2)+'%'}/>}
             {a.hourlyChangePct != null && <StatBox label="1H CHANGE" value={Number(a.hourlyChangePct).toFixed(2)+'%'}/>}
             <StatBox label="CANDLES" value={d.candleCount ?? '—'}/>
@@ -684,11 +697,7 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
             </div>
           )}
 
-          <button onClick={onClose} style={{
-            width:'100%', padding:'14px', borderRadius:12, cursor:'pointer',
-            border:`1px solid ${bd}`, background:`${col}10`,
-            color:col, fontFamily:'var(--mono)', fontWeight:800, fontSize:14,
-          }}>Close</button>
+          </div>
         </div>
       </div>
     </>
