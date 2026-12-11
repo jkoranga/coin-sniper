@@ -115,11 +115,13 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
   useEffect(()=>{const el=plot.current;if(!el)return;const obs=new ResizeObserver(([e])=>setSize({w:e.contentRect.width,h:e.contentRect.height}));obs.observe(el);return ()=>{obs.disconnect();clearTimeout(timer.current)}},[live])
   useEffect(()=>{if(!live)return;const exit=e=>{if(e.key==='Escape'){e.stopImmediatePropagation();setLive(false)}};window.addEventListener('keydown',exit,true);return ()=>window.removeEventListener('keydown',exit,true)},[live])
   const bars=data?.bars||[], actual=data?.tf||tf
-  const count=clamp(Math.floor((size.w-84)/8),18,140)
+  const [zoomCount,setZoomCount]=useState(null)
+  const pointers=useRef(new Map()), pinch=useRef(null), wheelAction=useRef(null)
+  const count=zoomCount??clamp(Math.floor((size.w-52)/8),18,140)
   const index=anchor===null?bars.length-1:bars.findIndex(b=>b.time>=anchor)
   const end=Math.min(bars.length,Math.max(count,index+1)), start=Math.max(0,end-count)
   const visible=bars.slice(start,end), defs=emaDefs(actual), enabled=defs.filter(d=>!hidden[d.key])
-  const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-75, bottom=h-65
+  const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-52, bottom=h-22-clamp(h*.19,50,142)
   const step=(right-22)/Math.max(visible.length,1), x=i=>10+(i+.5)*step
   const transform=p=>mode==='log'?Math.log(Math.max(p,1e-15)):p
   const inverse=p=>mode==='log'?Math.exp(p):p
@@ -129,7 +131,49 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
   const [low,high]=bounds||[lo-span*.16,hi+span*.16]
   const y=p=>bottom-(transform(p)-low)/(high-low)*(bottom-10)
   const label=p=>mode==='%'&&visible[0]?.open?((p/visible[0].open-1)*100).toFixed(2)+'%':price(p)
+  const rsiValues=visible.map(b=>b.rsi14).filter(Number.isFinite)
+  const rsiMin=Math.min(40,...rsiValues), rsiMax=Math.max(60,...rsiValues)
+  const pad=(rsiMax-rsiMin)*.1
+  const rsiLow=Math.max(0,rsiMin-pad), rsiHigh=Math.min(100,rsiMax+pad)
+  const rsiY=value=>h-18-(value-rsiLow)/(rsiHigh-rsiLow)*(h-36-bottom)
+  function zoom(span, focusBar, fraction){
+    if(!bars.length)return
+    const n=clamp(Math.round(span),Math.min(6,bars.length),Math.min(600,bars.length))
+    const edge=clamp(Math.round(focusBar+(1-fraction)*n),n,bars.length)
+    setZoomCount(n)
+    setAnchor(edge===bars.length?null:bars[edge-1].time)
+  }
+  const fractionAt=clientX=>clamp((clientX-plot.current.getBoundingClientRect().left-10)/(right-22),0,1)
+  wheelAction.current=e=>{
+    if(!visible.length)return
+    e.preventDefault()
+    const fraction=fractionAt(e.clientX)
+    const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?h:1)
+    zoom(visible.length*Math.exp(clamp(delta*.002,-1,1)),start+fraction*visible.length,fraction)
+  }
+  useEffect(()=>{
+    const el=plot.current, handle=e=>wheelAction.current(e)
+    el.addEventListener('wheel',handle,{passive:false})
+    return ()=>{el.removeEventListener('wheel',handle);pointers.current.clear();pinch.current=null}
+  },[live])
+  function pair(){
+    const [a,b]=[...pointers.current.values()]
+    return {distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),fraction:fractionAt((a.x+b.x)/2)}
+  }
+  function up(e){
+    pointers.current.delete(e.pointerId)
+    pinch.current=null;gesture.current=null;clearTimeout(timer.current)
+  }
   function down(e){
+    if(pointers.current.size>=2)return
+    pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY})
+    e.currentTarget.setPointerCapture(e.pointerId)
+    if(pointers.current.size===2){
+      clearTimeout(timer.current);gesture.current=null;setInfo('')
+      const p=pair()
+      pinch.current={distance:p.distance,count:visible.length,focus:start+p.fraction*visible.length}
+      return
+    }
     const rect=plot.current.getBoundingClientRect(), px=e.clientX-rect.left
     const i=clamp(Math.floor((px-10)/step),0,visible.length-1)
     gesture.current={x:e.clientX,y:e.clientY,end,low,high,axis:px>=right,id:e.pointerId}
@@ -138,6 +182,10 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
     if(px<right && visible[i])timer.current=setTimeout(()=>{const b=visible[i];setInfo([new Date(b.time).toLocaleString(),'O '+price(b.open),'H '+price(b.high),'L '+price(b.low),'C '+price(b.close),...enabled.map(d=>d.label+' '+price(b[d.key]))].join(' · '))},420)
   }
   function move(e){
+    if(!pointers.current.has(e.pointerId))return
+    pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY})
+    if(pinch.current&&pointers.current.size===2){const p=pair(),g=pinch.current;zoom(g.count*g.distance/p.distance,g.focus,p.fraction);return}
+
     const g=gesture.current;if(!g||g.id!==e.pointerId)return
     const dx=e.clientX-g.x, dy=e.clientY-g.y
     if(Math.abs(dx)+Math.abs(dy)<4)return
@@ -147,10 +195,10 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
     else {
       const n=clamp(g.end-Math.round(dx/step),Math.min(count,bars.length),bars.length)
       if(Math.abs(dx)>3)setAnchor(n===bars.length?null:bars[n-1]?.time)
-      if(Math.abs(dy)>3){const delta=dy*range/(bottom-10);setBounds([g.low+delta,g.high+delta])}
+      if(Math.abs(dy)>8 && Math.abs(dy)>Math.abs(dx)){const delta=dy*range/(bottom-10);setBounds([g.low+delta,g.high+delta])}
     }
   }
-  function reset(){setAnchor(null);setBounds(null);setInfo('')}
+  function reset(){setZoomCount(null);setAnchor(null);setBounds(null);setInfo('')}
   const allowLive=/^[A-Z0-9]+USDT$/.test(alert.symbol)
   const button=(text,fn,on=false)=><button type="button" key={text} className="btn-small" aria-pressed={on} style={{flexShrink:0,minHeight:34,color:on?'var(--lime)':undefined}} onClick={fn}>{text}</button>
   const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(9px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
@@ -158,16 +206,18 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
     <div style={row} aria-label="Chart timeframe">{Object.keys(intervals).map(t=>button(t,()=>{if(tf!==t){reset();setTf(t)}},tf===t))}</div>
     <div style={row} aria-label="Chart indicators">{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,padding:'4px 6px'}}><input type="checkbox" checked={!hidden[d.key]} style={{accentColor:d.color}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!prev[d.key]}))}/> {d.label}</label>)}</div>
     <div ref={plot} style={{position:'relative',height:live?undefined:350,flex:live?1:undefined,minHeight:100,overflow:'hidden'}}>
-    <svg width="100%" height="100%" style={{touchAction:'none',display:'block'}} onPointerDown={down} onPointerMove={move} onPointerUp={()=>{clearTimeout(timer.current);gesture.current=null}} onPointerCancel={()=>{clearTimeout(timer.current);gesture.current=null}}>
+    <svg width="100%" height="100%" style={{touchAction:'none',display:'block'}} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
       {Array.from({length:6},(_,i)=>{const value=low+(high-low)*i/5, py=y(inverse(value));return <g key={i}><path d={'M8 '+py+' H'+right} stroke="#28313c"/><text x={right+4} y={py+4} fill="#aebdca" fontSize="10">{label(inverse(value))}</text></g>})}
       <svg width={right} height={bottom+1} overflow="hidden">
       {enabled.map(d=><polyline key={d.key} fill="none" stroke={d.color} strokeWidth="1.5" points={visible.map((b,i)=>Number.isFinite(b[d.key])?x(i)+','+y(b[d.key]):'').join(' ')}/>)}
       {visible.map((b,i)=>{const col=b.close>=b.open?'#22cf92':'#fc576c';return <g key={b.time} stroke={col}><line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)}/><rect fill={col} x={x(i)-step*.28} width={step*.56} y={Math.min(y(b.open),y(b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/></g>})}
       {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={x(m.index)} y={m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14} fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}>{m.sell?'▼':'▲'}{m.label}</text>)}
       </svg>
-      {visible.length>0&&(()=>{const p=visible.at(-1).close, py=y(p);return py>=10&&py<=bottom?<g><line x1={x(visible.length-1)} x2={right} y1={py} y2={py} stroke="#48d89b" strokeDasharray="3 3"/><rect x={right} y={py-9} width={72} height={18} rx={3} fill="#116c51"/><text x={right+4} y={py+4} fontSize="10" fill="white">{label(p)}</text></g>:null})()}
-      <polyline fill="none" stroke="#b388ff" points={visible.map((b,i)=>Number.isFinite(b.rsi14)?x(i)+','+(h-21-b.rsi14*.32):'').join(' ')}/>
-      <text x={right+4} y={h-32} fill="#b388ff" fontSize="10">RSI 14</text>
+      {visible.length>0&&(()=>{const p=visible.at(-1).close, py=y(p);return py>=10&&py<=bottom?<g><line x1={x(visible.length-1)} x2={right} y1={py} y2={py} stroke="#48d89b" strokeDasharray="3 3"/><rect x={right} y={py-9} width={w-right} height={18} rx={3} fill="#116c51"/><text x={right+4} y={py+4} fontSize="10" fill="white">{label(p)}</text></g>:null})()}
+      <line x1={8} x2={w} y1={bottom+6} y2={bottom+6} stroke="#354050"/>
+      <text x={10} y={bottom+17} fill="#bc9aff" fontSize="9">RSI 14</text>
+      {[40,50,60].map(level=><g key={level}><line x1={8} x2={right} y1={rsiY(level)} y2={rsiY(level)} stroke={level===50?'#586779':'#394554'} strokeDasharray="4 4"/><text x={right+4} y={rsiY(level)+3} fill="#abb7c7" fontSize="9">{level}</text></g>)}
+      <polyline fill="none" stroke="#b388ff" strokeWidth="1.5" points={visible.map((b,i)=>Number.isFinite(b.rsi14)?x(i)+','+rsiY(b.rsi14):'').join(' ')}/>
       {[0,Math.floor(visible.length/2),visible.length-1].filter((i,j,a)=>i>=0&&a.indexOf(i)===j&&visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-20)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
     </svg>
     {(status||actual!==tf)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+tf+'…'}</>}</div>}
