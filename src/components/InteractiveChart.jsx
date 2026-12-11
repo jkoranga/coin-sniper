@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { attachIndicators, fetchDeltaCandles } from '../utils/deltaScanner.js'
 import { fetchCandles, intervalToMs } from '../utils/scanner.js'
@@ -30,6 +30,24 @@ function updateChartIndicators(bars, index) {
   }
 }
 
+function chartAverages(history, settings) {
+  const result=history.map(bar=>({...bar}))
+  for(const {key,type,period} of settings){
+    let sum=0, average=null
+    for(let i=0;i<result.length;i++){
+      const bar=result[i]
+      sum+=bar.close
+      if(i>=period)sum-=result[i-period].close
+      if(type==='EMA' && Number.isFinite(bar['ema'+period]))average=bar['ema'+period]
+      else if(i+1>=period){
+        average=type==='SMA'||average===null ? sum/period : average+(bar.close-average)*2/(period+1)
+      }
+      bar[key]=average
+    }
+  }
+  return result
+}
+
 function useChartData(alert, tf, live, retry) {
   const [data,setData] = useState(null)
   const [status,setStatus] = useState('Loading')
@@ -43,8 +61,12 @@ function useChartData(alert, tf, live, retry) {
       const same = tf === (alert.details?.chartTimeframe || alert.timeframe)
       const fetcher = /^(STOCK|ITICK):/.test(alert.symbol) ? fetchCandles : fetchDeltaCandles
       Promise.resolve().then(async () => {
-        if (same && saved?.length >= 2 && (alert.symbol==='WEBPUSH' || Number.isFinite(saved.at(-1)?.ema40))) return saved
-        try { const result=await fetcher(alert.symbol,tf,400); return result?.length?result:(same?saved:null) } catch(error) { if(same && saved?.length)return saved; throw error }
+        if (same && saved?.length >= 2 && alert.symbol==='WEBPUSH') return saved
+        try { const result=await fetcher(alert.symbol,tf,400); if(same && saved?.length>=2){
+          const older=(result||[]).filter(b=>b.time<saved[0].time)
+          return older.at(-1)?.time+intervalToMs(tf)===saved[0].time?[...older,...saved]:saved
+        }
+        return result } catch(error) { if(same && saved?.length)return saved; throw error }
       }).then(bars => {
         if (!active) return
         if (!bars?.length) throw Error()
@@ -114,13 +136,22 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
   const {data,status}=useChartData(alert,tf,live,retry)
   useEffect(()=>{const el=plot.current;if(!el)return;const obs=new ResizeObserver(([e])=>setSize({w:e.contentRect.width,h:e.contentRect.height}));obs.observe(el);return ()=>{obs.disconnect();clearTimeout(timer.current)}},[live])
   useEffect(()=>{if(!live)return;const exit=e=>{if(e.key==='Escape'){e.stopImmediatePropagation();setLive(false)}};window.addEventListener('keydown',exit,true);return ()=>window.removeEventListener('keydown',exit,true)},[live])
-  const bars=data?.bars||[], actual=data?.tf||tf
+  const actual=data?.tf||tf
+  const [editing,setEditing]=useState(false)
+  const [settings,setSettings]=useState(()=>[9,20,40,50,100,200].map((period,i)=>({
+    key:'ma'+i, period, type:'EMA', color:['#4dabf7','#b388ff','#aab2bd','#ffb454','#36d6b5','#f783ac'][i]
+  })))
+  const bars=useMemo(()=>chartAverages(data?.bars||[],settings),[data,settings])
+  function editAverage(key,patch){setSettings(prev=>prev.map(d=>d.key===key?{...d,...patch}:d))}
+
   const [zoomCount,setZoomCount]=useState(null)
   const pointers=useRef(new Map()), pinch=useRef(null), wheelAction=useRef(null)
   const count=zoomCount??clamp(Math.floor((size.w-52)/8),18,140)
   const index=anchor===null?bars.length-1:bars.findIndex(b=>b.time>=anchor)
   const end=Math.min(bars.length,Math.max(count,index+1)), start=Math.max(0,end-count)
-  const visible=bars.slice(start,end), defs=emaDefs(actual), enabled=defs.filter(d=>!hidden[d.key])
+  const visible=bars.slice(start,end)
+  const defs=[...settings.map(d=>({...d,label:d.type+' '+d.period})),...emaDefs(actual).filter(d=>!['ema9','ema20','ema40'].includes(d.key) && !settings.some(m=>m.type==='EMA' && d.key==='ema'+m.period))]
+  const enabled=defs.filter(d=>!hidden[d.key])
   const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-52, bottom=h-22-clamp(h*.19,50,142)
   const step=(right-22)/Math.max(visible.length,1), x=i=>10+(i+.5)*step
   const transform=p=>mode==='log'?Math.log(Math.max(p,1e-15)):p
@@ -224,7 +255,14 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
   const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(9px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
     <div style={{...row,justifyContent:'space-between'}}><strong>{alert.symbol} · {actual}</strong>{allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}</div>
     <div style={row} aria-label="Chart timeframe">{Object.keys(intervals).map(t=>button(t,()=>{if(tf!==t){reset();setTf(t)}},tf===t))}</div>
-    <div style={row} aria-label="Chart indicators">{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,padding:'4px 6px'}}><input type="checkbox" checked={!hidden[d.key]} style={{accentColor:d.color}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!prev[d.key]}))}/> {d.label}</label>)}</div>
+    <div style={row} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,padding:'4px 6px'}}><input type="checkbox" checked={!hidden[d.key]} style={{accentColor:d.color}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!prev[d.key]}))}/> {d.label}</label>)}</div>
+    {editing&&<div aria-label="Moving average settings" style={{maxHeight:'30vh',overflowY:'auto',flexShrink:0}}>
+      {settings.map((d,i)=><div key={d.key} style={row}>
+        <strong style={{color:d.color}}>MA {i+1}</strong>
+        <select aria-label={'MA '+(i+1)+' type'} value={d.type} onChange={e=>editAverage(d.key,{type:e.target.value})}><option>EMA</option><option>SMA</option></select>
+        <input aria-label={'MA '+(i+1)+' period'} type="number" min="1" max="400" defaultValue={d.period} style={{width:65}} onBlur={e=>{const period=clamp(Math.round(Number(e.target.value))||d.period,1,400);e.target.value=period;editAverage(d.key,{period})}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>
+      </div>)}
+    </div>}
     <div ref={plot} style={{position:'relative',height:live?undefined:350,flex:live?1:undefined,minHeight:100,overflow:'hidden'}}>
     <svg width="100%" height="100%" style={{touchAction:'none',display:'block'}} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
       {Array.from({length:6},(_,i)=>{const value=low+(high-low)*i/5, py=y(inverse(value));return <g key={i}><path d={'M8 '+py+' H'+right} stroke="#28313c"/><text x={right+4} y={py+4} fill="#aebdca" fontSize="10">{label(inverse(value))}</text></g>})}
