@@ -1,3 +1,4 @@
+import InteractiveChart from './InteractiveChart.jsx'
 // ─── Delta Exchange India Scanner ─────────────────────────────────────────────
 // Dedicated scanner for Delta India perpetuals.
 // Supports: Scan / Auto / Loop modes, scan-mode pills, dedup, sort, vol filter.
@@ -367,7 +368,7 @@ function resultChartEmaDefs(timeframe) {
     { period: Math.round(10 * 5 / minutes), color: '#87ceeb' },
     ...standard.map(line => ({ ...line, period: line.period * (15 / minutes) })),
   ] : standard
-  return lines.map(({ period, color }) => ({ key: `ema${period}`, label: `EMA ${period}`, color }))
+  return [...new Map([...lines, ...standard].map(line => [line.period, line])).values()].map(({ period, color }) => ({ key: `ema${period}`, label: `EMA ${period}`, color }))
 }
 
 // ── Mini candle chart with EMA overlay + RSI panel ────────────────────────────
@@ -537,67 +538,9 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
 }
 
 // ── Detail bottom sheet ────────────────────────────────────────────────────────
-const RESULT_CHART_TIMEFRAMES = ['3m', '5m', '15m', '30m', '1h', '4h', '1d']
-
 function ResultChart({ alert }) {
-  const signalTimeframe = alert.timeframe === 'Day' ? '1d' : alert.timeframe
-  const initialTimeframe = ['1m', '3m', '5m'].includes(signalTimeframe) ? '5m' : signalTimeframe
-  const [timeframe, setTimeframe] = useState(initialTimeframe)
-  const [loadedCharts, setLoadedCharts] = useState({})
-  const [failedTimeframe, setFailedTimeframe] = useState(null)
-  const savedTimeframe = alert.details?.chartTimeframe || signalTimeframe
-  const savedRun = alert.details?.run
-  const shortChart = timeframe === '3m' || timeframe === '5m'
-  const savedCandles = timeframe === savedTimeframe && savedRun?.length >= 2 ? savedRun : null
-  const savedHasOverlays = !shortChart || resultChartEmaDefs(timeframe)
-    .every(({ key }) => Number.isFinite(savedCandles?.at(-1)?.[key]))
-  const candles = loadedCharts[timeframe] ?? (savedHasOverlays ? savedCandles : null)
-  const displayCandles = candles ?? savedCandles
-
-  useEffect(() => {
-    if (candles || failedTimeframe === timeframe || alert.symbol === 'WEBPUSH') return
-    let cancelled = false
-    const fetchChart = /^(STOCK|ITICK):/.test(alert.symbol) ? fetchCandles : fetchDeltaCandles
-    fetchChart(alert.symbol, timeframe, timeframe === '3m' ? 400 : timeframe === '5m' ? 280 : 160).then(result => {
-      if (cancelled) return
-      if (result?.length >= 2) {
-        setLoadedCharts(previous => ({ ...previous, [timeframe]: result.slice(-28) }))
-      } else {
-        setFailedTimeframe(timeframe)
-      }
-    }).catch(() => {
-      if (!cancelled) setFailedTimeframe(timeframe)
-    })
-    return () => { cancelled = true }
-  }, [alert.symbol, timeframe, candles, failedTimeframe])
-
-  if (alert.symbol === 'WEBPUSH' && !candles) return null
-
-  return (
-    <div style={{marginBottom:12}}>
-      <div style={{fontSize:9, fontFamily:'var(--mono)', color:'var(--text3)', letterSpacing:'.1em', marginBottom:6}}>
-        CANDLE CHART · {timeframe === '1d' ? 'D' : timeframe}
-      </div>
-      {alert.symbol !== 'WEBPUSH' && (
-        <div role="group" aria-label="Chart timeframe" style={{display:'flex', flexWrap:'wrap', gap:6, marginBottom:8}}>
-          {RESULT_CHART_TIMEFRAMES.filter(tf => tf !== '30m' || signalTimeframe === tf).map(tf => (
-            <button key={tf} type="button" className="btn-small" aria-pressed={timeframe === tf}
-              style={timeframe === tf ? {color:'var(--lime)', borderColor:'var(--lime-border)', background:'var(--lime-dim)'} : undefined}
-              onClick={() => { setFailedTimeframe(null); setTimeframe(tf) }}>
-              {tf === '1d' ? 'D' : tf}
-            </button>
-          ))}
-        </div>
-      )}
-      {displayCandles ? <MiniCandleChart candles={displayCandles} timeframe={timeframe} candleHeight={420} alert={alert}/> : (
-        <div role="status" style={{padding:12, color:'var(--text2)', fontSize:12}}>
-          {failedTimeframe === timeframe ? (
-            <>Chart data unavailable. <button type="button" className="btn-small" onClick={() => setFailedTimeframe(null)}>Retry</button></>
-          ) : 'Loading candles…'}
-        </div>
-      )}
-    </div>
-  )
+  if (alert.symbol === 'WEBPUSH' && !alert.details?.run?.length) return null
+  return <InteractiveChart alert={alert} emaDefs={resultChartEmaDefs} signalMarkers={chartSignalMarkers}/>
 }
 
 function DetailSheet({ alert: a, onClose, onSwipe }) {
@@ -622,7 +565,7 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
   function startSwipe(event) {
     swipeStart.current = null
     if (event.pointerType !== 'touch' || !event.isPrimary ||
-        event.target.closest?.('button, a, input, select, textarea')) return
+        event.target.closest?.('button, a, input, select, textarea, [data-interactive-chart]')) return
     swipeStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
   }
 
@@ -1303,6 +1246,7 @@ export default function DeltaScannerTab({
               id: [ 'delta', sym, timeframe, sc.id, sc.side ].join('__'),
               exchange: 'delta', symbol: sym, timeframe,
               time: now, lastSeen: now, scannerId: sc.id, scannerName: sc.name,
+              chartTrigger: sc.conditions.some(c => c.signalTrigger) ? 'Trigger: ' + sc.conditions.filter(c => c.signalTrigger).map(c => c.name || [c.lhsField,c.operator || c.op,c.rhsField ?? c.rhsValue].filter(v => v != null).join(' ')).join(', ') : null,
               scannerIcon: sc.icon, side: sc.side, details: chartDetails, volume: symVol,
               dailyChangePct: Number.isFinite(Number(symObj?.dailyChangePct)) ? Number(symObj.dailyChangePct) : null,
               hourlyChangePct,
