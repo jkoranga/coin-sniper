@@ -134,7 +134,9 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
   const rsiValues=visible.map(b=>b.rsi14).filter(Number.isFinite)
   const rsiMin=Math.min(40,...rsiValues), rsiMax=Math.max(60,...rsiValues)
   const pad=(rsiMax-rsiMin)*.1
-  const rsiLow=Math.max(0,rsiMin-pad), rsiHigh=Math.min(100,rsiMax+pad)
+  const [rsiBounds,setRsiBounds]=useState(null)
+  const lastTap=useRef(null)
+  const [rsiLow,rsiHigh]=rsiBounds??[Math.max(0,rsiMin-pad),Math.min(100,rsiMax+pad)]
   const rsiY=value=>h-18-(value-rsiLow)/(rsiHigh-rsiLow)*(h-36-bottom)
   function zoom(span, focusBar, fraction){
     if(!bars.length)return
@@ -161,6 +163,15 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
     return {distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),fraction:fractionAt((a.x+b.x)/2)}
   }
   function up(e){
+    const g=gesture.current
+    if(e.type==='pointerup' && g?.id===e.pointerId && g.axis && !g.dragged && e.timeStamp-g.time<350){
+      const prev=lastTap.current
+      if(prev?.axis===g.axis && e.timeStamp-prev.time<350 && Math.hypot(e.clientX-prev.x,e.clientY-prev.y)<20){
+        if(g.axis==='rsi')setRsiBounds(null)
+        else setBounds(null)
+        lastTap.current=null
+      } else lastTap.current={axis:g.axis,time:e.timeStamp,x:e.clientX,y:e.clientY}
+    }
     pointers.current.delete(e.pointerId)
     pinch.current=null;gesture.current=null;clearTimeout(timer.current)
   }
@@ -176,7 +187,7 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
     }
     const rect=plot.current.getBoundingClientRect(), px=e.clientX-rect.left
     const i=clamp(Math.floor((px-10)/step),0,visible.length-1)
-    gesture.current={x:e.clientX,y:e.clientY,end,low,high,axis:px>=right,id:e.pointerId}
+    gesture.current={x:e.clientX,y:e.clientY,end,low,high,axis:px<right?null:e.clientY-rect.top>bottom+6?'rsi':'price',rsiLow,rsiHigh,time:e.timeStamp,id:e.pointerId}
     e.currentTarget.setPointerCapture(e.pointerId)
     clearTimeout(timer.current)
     if(px<right && visible[i])timer.current=setTimeout(()=>{const b=visible[i];setInfo([new Date(b.time).toLocaleString(),'O '+price(b.open),'H '+price(b.high),'L '+price(b.low),'C '+price(b.close),...enabled.map(d=>d.label+' '+price(b[d.key]))].join(' · '))},420)
@@ -190,6 +201,15 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
     const dx=e.clientX-g.x, dy=e.clientY-g.y
     if(Math.abs(dx)+Math.abs(dy)<4)return
     clearTimeout(timer.current);setInfo('')
+    g.dragged=true
+    lastTap.current=null
+    if(g.axis==='rsi'){
+      const mid=(g.rsiHigh+g.rsiLow)/2
+      const half=clamp((g.rsiHigh-g.rsiLow)/2*Math.exp(clamp(dy/160,-5,5)),1,50)
+      const center=clamp(mid,half,100-half)
+      setRsiBounds([center-half,center+half])
+      return
+    }
     const range=g.high-g.low, mid=(g.high+g.low)/2
     if(g.axis){const half=range*.5*Math.exp(clamp(dy/160,-5,5));setBounds([mid-half,mid+half])}
     else {
@@ -198,7 +218,7 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
       if(Math.abs(dy)>8 && Math.abs(dy)>Math.abs(dx)){const delta=dy*range/(bottom-10);setBounds([g.low+delta,g.high+delta])}
     }
   }
-  function reset(){setZoomCount(null);setAnchor(null);setBounds(null);setInfo('')}
+  function reset(){lastTap.current=null;setRsiBounds(null);setZoomCount(null);setAnchor(null);setBounds(null);setInfo('')}
   const allowLive=/^[A-Z0-9]+USDT$/.test(alert.symbol)
   const button=(text,fn,on=false)=><button type="button" key={text} className="btn-small" aria-pressed={on} style={{flexShrink:0,minHeight:34,color:on?'var(--lime)':undefined}} onClick={fn}>{text}</button>
   const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(9px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
@@ -216,14 +236,15 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
       {visible.length>0&&(()=>{const p=visible.at(-1).close, py=y(p);return py>=10&&py<=bottom?<g><line x1={x(visible.length-1)} x2={right} y1={py} y2={py} stroke="#48d89b" strokeDasharray="3 3"/><rect x={right} y={py-9} width={w-right} height={18} rx={3} fill="#116c51"/><text x={right+4} y={py+4} fontSize="10" fill="white">{label(p)}</text></g>:null})()}
       <line x1={8} x2={w} y1={bottom+6} y2={bottom+6} stroke="#354050"/>
       <text x={10} y={bottom+17} fill="#bc9aff" fontSize="9">RSI 14</text>
-      {[40,50,60].map(level=><g key={level}><line x1={8} x2={right} y1={rsiY(level)} y2={rsiY(level)} stroke={level===50?'#586779':'#394554'} strokeDasharray="4 4"/><text x={right+4} y={rsiY(level)+3} fill="#abb7c7" fontSize="9">{level}</text></g>)}
-      <polyline fill="none" stroke="#b388ff" strokeWidth="1.5" points={visible.map((b,i)=>Number.isFinite(b.rsi14)?x(i)+','+rsiY(b.rsi14):'').join(' ')}/>
+      {[40,50,60].filter(level=>level>=rsiLow&&level<=rsiHigh).map(level=><g key={level}><line x1={8} x2={right} y1={rsiY(level)} y2={rsiY(level)} stroke={level===50?'#586779':'#394554'} strokeDasharray="4 4"/><text x={right+4} y={rsiY(level)+3} fill="#abb7c7" fontSize="9">{level}</text></g>)}
+      <svg y={bottom+6} width={right} height={h-bottom-23} viewBox={`0 ${bottom+6} ${right} ${h-bottom-23}`} overflow="hidden"><polyline fill="none" stroke="#b388ff" strokeWidth="1.5" points={visible.map((b,i)=>Number.isFinite(b.rsi14)?x(i)+','+rsiY(b.rsi14):'').join(' ')}/></svg>
       {[0,Math.floor(visible.length/2),visible.length-1].filter((i,j,a)=>i>=0&&a.indexOf(i)===j&&visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-20)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
     </svg>
+    {anchor!==null && <button type="button" className="btn-small" title="Latest candle" aria-label="Latest candle" style={{position:'absolute',bottom:3,right:3,width:40,height:32,fontSize:20,lineHeight:1}} onClick={()=>{setAnchor(null);setBounds(null);setInfo('')}}>»</button>}
     {(status||actual!==tf)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+tf+'…'}</>}</div>}
     {info&&<button onClick={()=>setInfo('')} style={{position:'absolute',top:4,left:6,right:6,background:'#162331',color:'white',padding:6}}>{info}</button>}
     </div>
-    <div style={{...row,justifyContent:'flex-end'}}>{live&&<small style={{marginRight:'auto'}}>Bybit · Last trade</small>}{anchor!==null&&button('Latest →',reset)}{['%','log'].map(m=>button(m,()=>{setMode(mode===m?'price':m);setBounds(null)},mode===m))}{button('Auto',()=>setBounds(null),!bounds)}</div>
+    <div style={{...row,justifyContent:'flex-end'}}>{live&&<small style={{marginRight:'auto'}}>Bybit · Last trade</small>}{['%','log'].map(m=>button(m,()=>{setMode(mode===m?'price':m);setBounds(null)},mode===m))}{button('Auto',()=>{setBounds(null);setRsiBounds(null)},!bounds&&!rsiBounds)}</div>
   </section>
   return live?createPortal(content,document.body):content
 }
