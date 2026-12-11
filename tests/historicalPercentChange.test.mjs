@@ -102,3 +102,16 @@ test('EMA20 uses the SMA seed and the candle close with alpha 2/21', () => {
   assert.ok(Math.abs(data[20].ema20 - 102) < 1e-10)
   assert.ok(Math.abs(data[21].ema20 - 100) < 1e-10)
 })
+
+test('marked trigger requires every enabled setup condition before the trigger', () => {
+  const data = candles()
+  const setup = { id: 'setup', enabled: true, lhsField: 'close', rhsMode: 'number', op: '>', rhsNum: 99, joinNext: 'OR' }
+  const trigger = { ...setup, id: 'trigger', signalTrigger: true, rhsNum: 105 }
+  const inspect = conditions => compilePattern({ side: 'bull', enabled: true, tfs: ['15m'], conditions })(data)
+  assert.equal(inspect([setup, trigger]), null)
+  assert.ok(inspect([setup, { ...trigger, signalTrigger: false }]))
+  data.at(-1).close = 110
+  assert.ok(inspect([setup, trigger]))
+  assert.equal(inspect([{ ...setup, rhsNum: 120 }, trigger]), null)
+  assert.equal(inspect([setup, { ...trigger, enabled: false }]), null)
+})
