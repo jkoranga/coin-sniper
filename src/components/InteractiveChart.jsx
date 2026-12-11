@@ -30,6 +30,21 @@ function updateChartIndicators(bars, index) {
   }
 }
 
+const defaultPeriods = [9,20,40,50,100,200]
+const timeframePeriods = {
+  '1m':[75,150,50,300], '3m':[25,50,100,200,16],
+  '5m':[30,60,120,15,10], '15m':[10,20,40,80,160],
+  '1h':[10,25,50,5], '4h':[10,30,60,180,360], '1d':[10,20,40,80,160]
+}
+function chartPreset(tf){
+  const periods=timeframePeriods[tf] || defaultPeriods
+  const extras=defaultPeriods.filter(period=>!periods.includes(period))
+  return [...periods,...extras].slice(0,6).map((period,i)=>({
+    key:tf+'-ma'+i, period, type:'EMA', optional:i>=periods.length,
+    color:['#4dabf7','#b388ff','#aab2bd','#ffb454','#36d6b5','#f783ac'][i]
+  }))
+}
+
 function chartAverages(history, settings) {
   const result=history.map(bar=>({...bar}))
   for(const {key,type,period} of settings){
@@ -126,7 +141,7 @@ function useChartData(alert, tf, live, retry) {
   return {data,status}
 }
 
-export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
+export default function InteractiveChart({alert, signalMarkers}) {
   const [tf,setTf]=useState(['1m','3m','5m'].includes(alert.timeframe)?'5m':alert.timeframe==='Day'?'1d':alert.timeframe)
   const [live,setLive]=useState(false), [retry,setRetry]=useState(0), [hidden,setHidden]=useState({})
   const [anchor,setAnchor]=useState(null), [bounds,setBounds]=useState(null), [info,setInfo]=useState('')
@@ -138,11 +153,10 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
   useEffect(()=>{if(!live)return;const exit=e=>{if(e.key==='Escape'){e.stopImmediatePropagation();setLive(false)}};window.addEventListener('keydown',exit,true);return ()=>window.removeEventListener('keydown',exit,true)},[live])
   const actual=data?.tf||tf
   const [editing,setEditing]=useState(false)
-  const [settings,setSettings]=useState(()=>[9,20,40,50,100,200].map((period,i)=>({
-    key:'ma'+i, period, type:'EMA', color:['#4dabf7','#b388ff','#aab2bd','#ffb454','#36d6b5','#f783ac'][i]
-  })))
+  const [editedPresets,setEditedPresets]=useState({})
+  const settings=useMemo(()=>editedPresets[actual] || chartPreset(actual),[editedPresets,actual])
   const bars=useMemo(()=>chartAverages(data?.bars||[],settings),[data,settings])
-  function editAverage(key,patch){setSettings(prev=>prev.map(d=>d.key===key?{...d,...patch}:d))}
+  function editAverage(key,patch){setEditedPresets(prev=>({...prev,[actual]:(prev[actual]||settings).map(d=>d.key===key?{...d,...patch}:d)}))}
 
   const [zoomCount,setZoomCount]=useState(null)
   const pointers=useRef(new Map()), pinch=useRef(null), wheelAction=useRef(null)
@@ -150,8 +164,9 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
   const index=anchor===null?bars.length-1:bars.findIndex(b=>b.time>=anchor)
   const end=Math.min(bars.length,Math.max(count,index+1)), start=Math.max(0,end-count)
   const visible=bars.slice(start,end)
-  const defs=[...settings.map(d=>({...d,label:d.type+' '+d.period})),...emaDefs(actual).filter(d=>!['ema9','ema20','ema40'].includes(d.key) && !settings.some(m=>m.type==='EMA' && d.key==='ema'+m.period))]
-  const enabled=defs.filter(d=>!hidden[d.key])
+  const defs=settings.map(d=>({...d,label:d.type+' '+d.period}))
+  const isHidden=d=>hidden[d.key]??d.optional
+  const enabled=defs.filter(d=>!isHidden(d))
   const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-52, bottom=h-22-clamp(h*.19,50,142)
   const step=(right-22)/Math.max(visible.length,1), x=i=>10+(i+.5)*step
   const transform=p=>mode==='log'?Math.log(Math.max(p,1e-15)):p
@@ -255,7 +270,7 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
   const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(9px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
     <div style={{...row,justifyContent:'space-between'}}><strong>{alert.symbol} · {actual}</strong>{allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}</div>
     <div style={row} aria-label="Chart timeframe">{Object.keys(intervals).map(t=>button(t,()=>{if(tf!==t){reset();setTf(t)}},tf===t))}</div>
-    <div style={row} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,padding:'4px 6px'}}><input type="checkbox" checked={!hidden[d.key]} style={{accentColor:d.color}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!prev[d.key]}))}/> {d.label}</label>)}</div>
+    <div style={row} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,padding:'4px 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!(prev[d.key]??d.optional)}))}/> {d.label}</label>)}</div>
     {editing&&<div aria-label="Moving average settings" style={{maxHeight:'30vh',overflowY:'auto',flexShrink:0}}>
       {settings.map((d,i)=><div key={d.key} style={row}>
         <strong style={{color:d.color}}>MA {i+1}</strong>
