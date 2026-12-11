@@ -8,6 +8,28 @@ const row = {display:'flex',gap:6,overflowX:'auto',flexShrink:0,alignItems:'cent
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v))
 const price = n => Number.isFinite(n) ? Number(n.toPrecision(6)).toString() : '—'
 
+// Cache the previous closed bar's Wilder averages so an intrabar trade never
+// compounds EMA or RSI against an earlier tick from the same candle.
+function updateChartIndicators(bars, index) {
+  const bar=bars[index], prev=bars[index-1]
+  if(!prev)return
+  const diff=bar.close-prev.close
+  const gain=Math.max(0,diff), loss=Math.max(0,-diff)
+  if(index<=14){
+    bar.avgGain=((prev.avgGain||0)*(index-1)+gain)/index
+    bar.avgLoss=((prev.avgLoss||0)*(index-1)+loss)/index
+  } else {
+    bar.avgGain=(prev.avgGain*13+gain)/14
+    bar.avgLoss=(prev.avgLoss*13+loss)/14
+  }
+  if(index>=14)bar.rsi14=bar.avgLoss===0?(bar.avgGain===0?50:100):100-100/(1+bar.avgGain/bar.avgLoss)
+  for(const key of Object.keys(prev)){
+    if(!/^ema\d+$/.test(key)||!Number.isFinite(prev[key]))continue
+    const alpha=2/(Number(key.slice(3))+1)
+    bar[key]=prev[key]+alpha*(bar.close-prev[key])
+  }
+}
+
 function useChartData(alert, tf, live, retry) {
   const [data,setData] = useState(null)
   const [status,setStatus] = useState('Loading')
@@ -38,6 +60,7 @@ function useChartData(alert, tf, live, retry) {
           const time = Math.floor(Number(trade.T)/intervalToMs(tf))*intervalToMs(tf)
           const p = Number(trade.p), last = bars.at(-1)
           if (!(p>0) || !Number.isFinite(time) || time<last.time || trade.T <= snapshotTime) return
+          if(time>last.time) updateChartIndicators(bars,bars.length-1)
           if(time>last.time) bars.push({time,open:p,high:p,low:p,close:p,volume:Number(trade.v)})
           else bars[bars.length-1]={...last,high:Math.max(last.high,p),low:Math.min(last.low,p),close:p,volume:last.volume+Number(trade.v)}
           if(bars.length>1000) bars.shift()
@@ -59,12 +82,15 @@ function useChartData(alert, tf, live, retry) {
               if(result.retCode!==0 || !result.result?.list?.length) throw Error()
               bars=result.result.list.map(([t,o,h,l,c,v])=>({time:+t,open:+o,high:+h,low:+l,close:+c,volume:+v})).reverse()
               snapshotTime=Number(result.time)||0
+              attachIndicators(bars)
+              bars.forEach((_,i)=>updateChartIndicators(bars,i))
               pending.forEach(apply); pending=[]
-              publish(attachIndicators(bars)); setStatus('')
+              updateChartIndicators(bars,bars.length-1)
+              publish(bars); setStatus('')
             } else if(msg.topic==='publicTrade.'+alert.symbol) {
               if(!bars) {pending.push(...msg.data); return}
               msg.data.forEach(apply)
-              if(!frame) frame=requestAnimationFrame(()=>{frame=0;if(valid()) publish(attachIndicators(bars))})
+              if(!frame) frame=requestAnimationFrame(()=>{frame=0;if(valid()){updateChartIndicators(bars,bars.length-1);publish(bars)}})
             }
           } catch {if(valid()){socket.onclose=null;socket.close();clearInterval(heartbeat);setStatus('Chart unavailable')}}
         }
@@ -139,6 +165,7 @@ export default function InteractiveChart({alert, emaDefs, signalMarkers}) {
       {visible.map((b,i)=>{const col=b.close>=b.open?'#22cf92':'#fc576c';return <g key={b.time} stroke={col}><line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)}/><rect fill={col} x={x(i)-step*.28} width={step*.56} y={Math.min(y(b.open),y(b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/></g>})}
       {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={x(m.index)} y={m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14} fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}>{m.sell?'▼':'▲'}{m.label}</text>)}
       </svg>
+      {visible.length>0&&(()=>{const p=visible.at(-1).close, py=y(p);return py>=10&&py<=bottom?<g><line x1={x(visible.length-1)} x2={right} y1={py} y2={py} stroke="#48d89b" strokeDasharray="3 3"/><rect x={right} y={py-9} width={72} height={18} rx={3} fill="#116c51"/><text x={right+4} y={py+4} fontSize="10" fill="white">{label(p)}</text></g>:null})()}
       <polyline fill="none" stroke="#b388ff" points={visible.map((b,i)=>Number.isFinite(b.rsi14)?x(i)+','+(h-21-b.rsi14*.32):'').join(' ')}/>
       <text x={right+4} y={h-32} fill="#b388ff" fontSize="10">RSI 14</text>
       {[0,Math.floor(visible.length/2),visible.length-1].filter((i,j,a)=>i>=0&&a.indexOf(i)===j&&visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-20)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
