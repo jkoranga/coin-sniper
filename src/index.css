@@ -872,3 +872,17 @@ input,select,textarea{font-family:var(--mono);font-size:14px;color:var(--text)}
 @container (max-width: 315px) {
   .pattern-action-icon { display: none; }
 }
+
+.result-chart-spinner {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  border: 2px solid var(--border);
+  border-top-color: var(--lime);
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .result-chart-spinner { animation: none; }
+}
