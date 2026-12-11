@@ -2,7 +2,7 @@
 // Dedicated scanner for Delta India perpetuals.
 // Supports: Scan / Auto / Loop modes, scan-mode pills, dedup, sort, vol filter.
 
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, useLayoutEffect } from 'react'
 import { fetchDeltaSymbols, fetchDeltaCandles, DELTA_FALLBACK_SYMBOLS as DELTA_FALLBACK_SYMBOLS_IMPORT } from '../utils/deltaScanner.js'
 import { compilePattern } from './PatternBuilder.jsx'
 import { requiredCandleCount, validateConditionConfig } from '../utils/patternEngine.js'
@@ -371,10 +371,11 @@ function resultChartEmaDefs(timeframe) {
 }
 
 // ── Mini candle chart with EMA overlay + RSI panel ────────────────────────────
-function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert }) {
+function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert, scrollable = false }) {
   if (!candles || candles.length < 2) return null
 
-  const W = 420, CH = candleHeight, RH = 78, PAD = 9, GAP = 9
+  const W = scrollable ? Math.ceil(420 * candles.length / 28) : 420
+  const CH = candleHeight, RH = 78, PAD = 9, GAP = 9
   const markers = chartSignalMarkers(candles, timeframe, alert)
   const markerPadding = markers.length ? 32 : 0
   const TH = CH + GAP + RH
@@ -463,7 +464,7 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
         })}
 
         {/* EMA legend */}
-        {visibleEmaDefs.length > 0 && (
+        {!scrollable && visibleEmaDefs.length > 0 && (
           <g>
             {visibleEmaDefs.map((def,i) => {
               const x = PAD + i * (W - PAD*2) / visibleEmaDefs.length
@@ -539,10 +540,92 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
 // ── Detail bottom sheet ────────────────────────────────────────────────────────
 const RESULT_CHART_TIMEFRAMES = ['3m', '5m', '15m', '30m', '1h', '4h', '1d']
 
+function ChartLoading() {
+  return (
+    <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 9,
+      padding: 16, color: 'var(--text2)', fontSize: 12 }}>
+      <span className="result-chart-spinner" aria-hidden="true" />
+      Loading candles…
+    </div>
+  )
+}
+
+function LiveResultChart({ alert, timeframe }) {
+  const [candles, setCandles] = useState(null)
+  const [error, setError] = useState(false)
+  const viewport = useRef(null)
+  const followLatest = useRef(true)
+
+  useEffect(() => {
+    let stopped = false
+    let timer
+    const fetchChart = /^(STOCK|ITICK):/.test(alert.symbol) ? fetchCandles : fetchDeltaCandles
+    async function refresh() {
+      try {
+        if (!document.hidden) {
+          const data = await fetchChart(alert.symbol, timeframe, timeframe === '3m' ? 400 : 280)
+          if (!stopped) {
+            if (data?.length < 2 || !data) setError(true)
+            else {
+              setCandles(data.slice(-120))
+              setError(false)
+            }
+          }
+        }
+      } catch {
+        if (!stopped) setError(true)
+      } finally {
+        if (!stopped) timer = setTimeout(refresh, 10000)
+      }
+    }
+    refresh()
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [alert.symbol, timeframe])
+
+  useLayoutEffect(() => {
+    const element = viewport.current
+    if (element && followLatest.current) element.scrollLeft = element.scrollWidth
+  }, [candles])
+
+  if (!candles) return error
+    ? <div role="status" style={{ padding: 12, fontSize: 12 }}>Live data unavailable. Retrying…</div>
+    : <ChartLoading />
+
+  return (
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+        <span style={{ fontSize: 10, color: 'var(--text2)' }} role="status">
+          {error ? 'Connection interrupted. Retrying…' : 'Swipe chart to see earlier candles'}
+        </span>
+        <button type="button" className="btn-small" onClick={() => {
+          followLatest.current = true
+          if (viewport.current) viewport.current.scrollLeft = viewport.current.scrollWidth
+        }}>Latest</button>
+      </div>
+      <div ref={viewport} data-chart-history tabIndex={0} role="region" aria-label="Live candle history"
+        style={{ overflowX: 'auto', overscrollBehaviorX: 'contain', touchAction: 'pan-x pan-y' }}
+        onScroll={event => {
+          const el = event.currentTarget
+          followLatest.current = el.scrollWidth - el.clientWidth - el.scrollLeft <= 4
+        }}>
+        <div style={{ width: `${Math.max(1, candles.length / 28) * 100}%` }}>
+          <MiniCandleChart candles={candles} timeframe={timeframe} candleHeight={420} alert={alert} scrollable />
+        </div>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', paddingTop: 6, fontSize: 10 }}>
+        {resultChartEmaDefs(timeframe).filter(({ key }) => Number.isFinite(candles.at(-1)?.[key])).map(def => (
+          <span key={def.key} style={{ color: def.color }}>━ {def.label}</span>
+        ))}
+      </div>
+    </>
+  )
+}
+
 function ResultChart({ alert }) {
   const signalTimeframe = alert.timeframe === 'Day' ? '1d' : alert.timeframe
   const initialTimeframe = ['1m', '3m', '5m'].includes(signalTimeframe) ? '5m' : signalTimeframe
   const [timeframe, setTimeframe] = useState(initialTimeframe)
+  const [live, setLive] = useState(false)
   const [loadedCharts, setLoadedCharts] = useState({})
   const [failedTimeframe, setFailedTimeframe] = useState(null)
   const savedTimeframe = alert.details?.chartTimeframe || signalTimeframe
@@ -555,7 +638,7 @@ function ResultChart({ alert }) {
   const displayCandles = candles ?? savedCandles
 
   useEffect(() => {
-    if (candles || failedTimeframe === timeframe || alert.symbol === 'WEBPUSH') return
+    if (live || candles || failedTimeframe === timeframe || alert.symbol === 'WEBPUSH') return
     let cancelled = false
     const fetchChart = /^(STOCK|ITICK):/.test(alert.symbol) ? fetchCandles : fetchDeltaCandles
     fetchChart(alert.symbol, timeframe, timeframe === '3m' ? 400 : timeframe === '5m' ? 280 : 160).then(result => {
@@ -569,14 +652,21 @@ function ResultChart({ alert }) {
       if (!cancelled) setFailedTimeframe(timeframe)
     })
     return () => { cancelled = true }
-  }, [alert.symbol, timeframe, candles, failedTimeframe])
+  }, [alert.symbol, timeframe, candles, failedTimeframe, live])
 
   if (alert.symbol === 'WEBPUSH' && !candles) return null
 
   return (
     <div style={{marginBottom:12}}>
-      <div style={{fontSize:9, fontFamily:'var(--mono)', color:'var(--text3)', letterSpacing:'.1em', marginBottom:6}}>
-        CANDLE CHART · {timeframe === '1d' ? 'D' : timeframe}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+        <span style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', letterSpacing: '.1em' }}>
+          CANDLE CHART · {timeframe === '1d' ? 'D' : timeframe}
+        </span>
+        {alert.symbol !== 'WEBPUSH' && (
+          <button type="button" className="btn-small" aria-pressed={live}
+            style={{ color: live ? 'var(--lime)' : undefined }}
+            onClick={() => setLive(value => !value)}>{live ? '● Live' : '○ Live'}</button>
+        )}
       </div>
       {alert.symbol !== 'WEBPUSH' && (
         <div role="group" aria-label="Chart timeframe" style={{display:'flex', flexWrap:'wrap', gap:6, marginBottom:8}}>
@@ -589,13 +679,13 @@ function ResultChart({ alert }) {
           ))}
         </div>
       )}
-      {displayCandles ? <MiniCandleChart candles={displayCandles} timeframe={timeframe} candleHeight={420} alert={alert}/> : (
-        <div role="status" style={{padding:12, color:'var(--text2)', fontSize:12}}>
-          {failedTimeframe === timeframe ? (
-            <>Chart data unavailable. <button type="button" className="btn-small" onClick={() => setFailedTimeframe(null)}>Retry</button></>
-          ) : 'Loading candles…'}
-        </div>
-      )}
+      {live ? <LiveResultChart key={timeframe} alert={alert} timeframe={timeframe} />
+        : displayCandles ? <MiniCandleChart candles={displayCandles} timeframe={timeframe} candleHeight={420} alert={alert} />
+        : failedTimeframe === timeframe ? (
+          <div role="status" style={{ padding: 12, color: 'var(--text2)', fontSize: 12 }}>
+            Chart data unavailable. <button type="button" className="btn-small" onClick={() => setFailedTimeframe(null)}>Retry</button>
+          </div>
+        ) : <ChartLoading />}
     </div>
   )
 }
@@ -622,7 +712,7 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
   function startSwipe(event) {
     swipeStart.current = null
     if (event.pointerType !== 'touch' || !event.isPrimary ||
-        event.target.closest?.('button, a, input, select, textarea')) return
+        event.target.closest?.('button, a, input, select, textarea, [data-chart-history]')) return
     swipeStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
   }
 
