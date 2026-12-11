@@ -7,6 +7,10 @@ export function inspectPatternLogic(pattern) {
   const active = all.map((c, i) => ({ ...c, conditionNumber: i + 1 })).filter(c => c.enabled)
   const errors = []
   const warnings = []
+  const triggers = all.filter(condition => condition.signalTrigger === true)
+  if (triggers.length > 1) errors.push('Mark only one Signal Trigger.')
+  if (triggers.length === 1 && !triggers[0].enabled) errors.push('Enable or clear the marked Signal Trigger.')
+  if (triggers.length) warnings.push('Signal Trigger mode requires all enabled setup conditions and the marked trigger to pass. OR joins do not bypass setup conditions.')
   const valid = active.filter(c => validateConditionConfig(c).valid).length
   if (!active.length) errors.push('No enabled conditions. Turn ON at least one condition.')
   if (!Array.isArray(pattern?.tfs) || !pattern.tfs.length) {
@@ -35,15 +39,15 @@ export function inspectPatternLogic(pattern) {
   const sections = []
   let i = 0
   while (i < active.length) {
-    const groupId = active[i].groupId
+    const groupId = triggers.length ? null : active[i].groupId
     const members = []
     if (groupId) {
       while (i < active.length && active[i].groupId === groupId) members.push(active[i++])
     } else members.push(active[i++])
-    sections.push({ members, groupId, joinAfter: members.at(-1)?.joinNext === 'OR' ? 'OR' : 'AND' })
+    sections.push({ members, groupId, joinAfter: !triggers.length && members.at(-1)?.joinNext === 'OR' ? 'OR' : 'AND' })
   }
   const fold = (members) => members.reduce((acc, c, j) => {
-    const label = `C${c.conditionNumber}`
+    const label = `C${c.conditionNumber}${c.signalTrigger ? ' (Trigger)' : ''}`
     return j === 0 ? label : `(${acc} ${members[j - 1].joinNext === 'OR' ? 'OR' : 'AND'} ${label})`
   }, '')
   const chunks = sections.map(section => ({

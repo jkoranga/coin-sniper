@@ -322,6 +322,8 @@ export function condFormula(c) {
 }
 
 export function compilePattern(pattern, _htfCandlesMap) {
+  const triggers = pattern.conditions.filter(condition => condition.signalTrigger === true)
+  const trigger = triggers[0]
   // ── Core evaluator — returns true/false/null ──────────────────────────────
   function evalCore(candles, htfCandlesMap) {
     if (!candles || candles.length < 5) return null
@@ -643,6 +645,15 @@ export function compilePattern(pattern, _htfCandlesMap) {
       return Math.abs(lhsV - rhsV) >= 1e-9
     }
 
+    // Trigger mode requires every enabled setup rule before checking the marked rule.
+    if (trigger) {
+      if (triggers.length !== 1 || !trigger.enabled) return null
+      for (const condition of active) {
+        if (condition !== trigger && evalCond(condition) !== true) return null
+      }
+      return evalCond(trigger) === true ? true : null
+    }
+
     // ── Group-aware evaluation ────────────────────────────────────────────────
     // Conditions with the same groupId are evaluated as a bracketed sub-expression.
     // The joinNext on the LAST condition of a group connects it to the next group/condition.
@@ -733,8 +744,8 @@ export function compilePattern(pattern, _htfCandlesMap) {
       candleCount: 5, gainPct,
       highestClose: curr.close, lowestOpen: curr.open,
       conds: active.map((c, i) => {
-        const pre = i > 0 ? `${active[i-1].joinNext} ` : ''
-        return `✓ ${pre}${condFormula(c)}`
+        const pre = i > 0 ? `${trigger ? 'AND' : active[i-1].joinNext} ` : ''
+        return `✓ ${pre}${c === trigger ? 'TRIGGER · ' : ''}${condFormula(c)}`
       }),
       run: candles.slice(Math.max(0, len - 28), len),
       ema9: curr.ema9, ema20: curr.ema20, rsi: curr.rsi,

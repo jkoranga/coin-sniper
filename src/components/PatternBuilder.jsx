@@ -314,7 +314,7 @@ function JoinBadge({ value, onChange, onGroupToggle, onQuickOrGroup, grouped, gr
 }
 
 // ── Condition card ────────────────────────────────────────────────────────────
-function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveUp, onMoveDown, open, onToggleOpen }) {
+function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveUp, onMoveDown, onToggleTrigger, open, onToggleOpen }) {
   function s(k, v) {
     const next = { ...cond, [k]: v, ...(cond.histCompare && k === 'lhsField' ? {rhsField:v} : {}) }
     // Editing a mirrored condition acknowledges its review flag. The regular
@@ -462,13 +462,18 @@ function CondCard({ cond, idx, total, color, onChange, onRemove, onCopy, onMoveU
         color: ready ? '#58dba2' : '#ffa1a5',
         overflowWrap: 'anywhere',
       }}>
-        <b>{statusText}</b> · {statusReason}
+        <b>{statusText}</b> · {statusReason}{cond.signalTrigger && <strong> · SIGNAL TRIGGER</strong>}
       </div>
 
       {/* Body */}
       {open && (
         <div style={{ padding: '8px 9px 10px', display: 'flex', flexDirection: 'column', gap: 7 }}>
 
+          <button type="button" className="btn-small" aria-pressed={cond.signalTrigger === true}
+            disabled={!cond.enabled && !cond.signalTrigger} onClick={onToggleTrigger}
+            style={{ alignSelf: 'flex-start', color: cond.signalTrigger ? 'var(--lime)' : undefined }}>
+            {cond.signalTrigger ? 'Clear Signal Trigger' : 'Mark as Signal Trigger'}
+          </button>
           {/* ── HTF TIMEFRAME SELECTOR (per condition) ─────────────────────── */}
           <div style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1160,7 +1165,7 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
   function delCond(i)    { s('conditions', pattern.conditions.filter((_,j) => j !== i)) }
   function copyCond(i)   {
     const cs = [...pattern.conditions]
-    const newCond = { ...cs[i], id: uid() }
+    const newCond = { ...cs[i], id: uid(), signalTrigger: false }
     cs.splice(i + 1, 0, newCond)
     s('conditions', cs)
     setOpenCondIds(prev => new Set([...prev, newCond.id]))
@@ -1589,9 +1594,10 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
                   No enabled conditions.
                 </div>
               ) : pattern.conditions.filter(c => c.enabled).map((c, i, arr) => {
-                const formula = condFormula(c)
-                const joinNext = i < arr.length - 1 ? (c.joinNext || 'AND') : null
-                const groupId = c.groupId
+                const triggerMode = arr.some(condition => condition.signalTrigger)
+                const formula = `${c.signalTrigger ? 'TRIGGER · ' : ''}${condFormula(c)}`
+                const joinNext = i < arr.length - 1 ? (triggerMode ? 'AND' : c.joinNext || 'AND') : null
+                const groupId = triggerMode ? null : c.groupId
                 const startsGroup = groupId && arr[i - 1]?.groupId !== groupId
                 const endsGroup = groupId && arr[i + 1]?.groupId !== groupId
                 const groupAccent = groupId ? groupColor(groupId) : null
@@ -1809,6 +1815,9 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
                         onChange={c => setCond(idx, c)}
                         onRemove={() => { delCond(idx); setOpenCondIds(prev => { const s = new Set(prev); s.delete(cond.id); return s }) }}
                         onCopy={() => copyCond(idx)}
+                        onToggleTrigger={() => s('conditions', pattern.conditions.map((item, i) => ({
+                          ...item, signalTrigger: i === idx && !cond.signalTrigger,
+                        })))}
                         onMoveUp={() => moveCond(idx, idx - 1)}
                         onMoveDown={() => moveCond(idx, idx + 1)}
                         open={openCondIds.has(cond.id)}
