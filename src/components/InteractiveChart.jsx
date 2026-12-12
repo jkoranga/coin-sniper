@@ -71,7 +71,7 @@ function useChartData(alert, tf, live, retry) {
     const controller = new AbortController()
     const publish = (bars) => { if(active) setData({tf,symbol:alert.symbol,bars:[...bars]}) }
     setStatus('Loading')
-    if (!live) {
+    if (!live || !/^[A-Z0-9]+USDT$/.test(alert.symbol)) {
       const saved = alert.details?.run
       const same = tf === (alert.details?.chartTimeframe || alert.timeframe)
       const fetcher = /^(STOCK|ITICK):/.test(alert.symbol) ? fetchCandles : fetchDeltaCandles
@@ -363,7 +363,12 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     <div style={{display:'grid',gridTemplateColumns:'minmax(64px,140px) minmax(38px,58px) minmax(0,1fr)',
       alignItems:'center',gap:5,flexShrink:0,borderTop:'1px solid #354050'}}>
       <ChartPicker label="Listed assets" options={[...assetOptions.keys()]} value={alert.symbol}
-        onChange={symbol=>{if(symbol!==alert.symbol){reset();onAssetChange?.(assetOptions.get(symbol))}}}/>
+        onChange={symbol=>{
+          if (symbol===alert.symbol) return
+          reset()
+          if (!/^[A-Z0-9]+USDT$/.test(symbol)) setLive(false)
+          onAssetChange?.(assetOptions.get(symbol))
+        }}/>
       <ChartPicker label="Timeframes" options={Object.keys(intervals)} value={tf}
         onChange={next=>{if(next!==tf){reset();setTf(next)}}}/>
       <div style={{...row,justifyContent:'safe flex-end'}}>{['%','log'].map(m=>button(m,()=>{setMode(mode===m?'price':m);setBounds(null)},mode===m))}{button('Auto',()=>{setBounds(null);setRsiBounds(null)},!bounds&&!rsiBounds)}</div>
