@@ -538,12 +538,12 @@ function MiniCandleChart({ candles, timeframe = '15m', candleHeight = 210, alert
 }
 
 // ── Detail bottom sheet ────────────────────────────────────────────────────────
-function ResultChart({ alert }) {
+function ResultChart({ alert, assets, onAssetChange }) {
   if (alert.symbol === 'WEBPUSH' && !alert.details?.run?.length) return null
-  return <InteractiveChart alert={alert} emaDefs={resultChartEmaDefs} signalMarkers={chartSignalMarkers}/>
+  return <InteractiveChart alert={alert} assets={assets} onAssetChange={onAssetChange} signalMarkers={chartSignalMarkers}/>
 }
 
-function DetailSheet({ alert: a, onClose, onSwipe }) {
+function DetailSheet({ alert: a, onClose, onSwipe, listedAlerts, onAssetChange }) {
   const [panel,setPanel] = useState('Chart')
   const cardRef = useRef(null)
   const swipeStart = useRef(null)
@@ -655,7 +655,7 @@ function DetailSheet({ alert: a, onClose, onSwipe }) {
             {['Chart','Details'].map(name=><button key={name} type="button" className="btn-small" aria-pressed={panel===name} onClick={()=>setPanel(name)} style={{color:panel===name?'var(--lime)':undefined}}>{name}</button>)}
           </div>
           <div style={{position:'relative',flex:1,minHeight:0,display:panel==='Chart'?'block':'none'}}>
-          <ResultChart key={`${a.symbol}:${a.timeframe}:${a.id ?? a.time}`} alert={a}/>
+          <ResultChart alert={a} assets={listedAlerts} onAssetChange={onAssetChange}/>
 
           </div>
           <div hidden={panel!=='Details'} style={{overflowY:'auto',minHeight:0,paddingTop:8}}>
@@ -1467,7 +1467,7 @@ export default function DeltaScannerTab({
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
     <div style={{ paddingBottom: 4 }}>
-      <DetailSheet alert={selected} onClose={() => setSelected(null)} onSwipe={swipeResult}/>
+      <DetailSheet alert={selected} listedAlerts={visibleAlerts} onAssetChange={setSelected} onClose={() => setSelected(null)} onSwipe={swipeResult}/>
 
       {/* No-pattern modal */}
       {noPatWarn && (
