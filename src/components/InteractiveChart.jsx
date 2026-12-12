@@ -218,7 +218,21 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   },[editedPresets])
   const settings=useMemo(()=>editedPresets[actual] || chartPreset(actual),[editedPresets,actual])
   const bars=useMemo(()=>chartAverages(data?.bars||[],settings),[data,settings])
-  function editAverage(key,patch){setEditedPresets(prev=>({...prev,[actual]:(prev[actual]||settings).map(d=>d.key===key?{...d,...patch}:d)}))}
+  function updateAverages(update) {
+    setEditedPresets(previous=>({...previous,[actual]:update(previous[actual] ?? settings)}))
+  }
+  function editAverage(key, patch) {
+    updateAverages(averages=>averages.map(average=>average.key===key?{...average,...patch}:average))
+  }
+  function addAverage() {
+    const key = actual + '-' + crypto.randomUUID()
+    updateAverages(averages=>{
+      const periods = new Set(averages.filter(average=>average.type==='EMA').map(average=>average.period))
+      const period = [9,20,40,50,100,200].find(candidate=>!periods.has(candidate)) ?? 21
+      const palette = chartPreset(actual)
+      return [...averages, {key, period, type:'EMA', color:palette[averages.length % palette.length].color}]
+    })
+  }
 
   const [zoomCount,setZoomCount]=useState(null)
   const pointers=useRef(new Map()), pinch=useRef(null), wheelAction=useRef(null)
@@ -344,8 +358,11 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     <div style={{...row,justifyContent:'space-between'}} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}<div style={{...row,flex:1,minWidth:0,padding:0}}>{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,display:'inline-flex',alignItems:'center',gap:4,minHeight:34,padding:'0 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}} onChange={()=>editAverage(d.key,{hidden:!isHidden(d)})}/> {d.label}{showAverageValues&&!isHidden(d)&&!waitingForSelection&&<span style={{fontVariantNumeric:'tabular-nums',opacity:.85}}>{price(visible.at(-1)?.[d.key])}</span>}</label>)}</div></div>
     {editing&&<div aria-label="Moving average settings" style={{maxHeight:'30vh',overflowY:'auto',flexShrink:0}}>
       <label style={{...row,fontSize:12}}><input type="checkbox" checked={showAverageValues} onChange={event=>setShowAverageValues(event.target.checked)}/> Show MA values</label>
-      <div style={{fontSize:12,color:'#aebdca'}}>Moving averages · {actual}</div>
-      {settings.map((d,i)=><div key={d.key} style={{...row,display:'grid',gridTemplateColumns:'24px 38px minmax(46px,64px) minmax(46px,64px) 36px',gap:5}}>
+      <div style={{...row,justifyContent:'space-between',fontSize:12,color:'#aebdca'}}>
+        <span>Moving averages · {actual}</span>
+        {button('+ Add EMA',addAverage)}
+      </div>
+      {settings.map((d,i)=><div key={d.key} style={{...row,display:'grid',gridTemplateColumns:'24px 38px minmax(46px,64px) minmax(46px,64px) 36px 32px',gap:5}}>
         <input type="checkbox" aria-label={'Show MA '+(i+1)} checked={!isHidden(d)}
           style={{accentColor:d.color,margin:0,justifySelf:'center'}}
           onChange={event=>editAverage(d.key,{hidden:!event.target.checked})}/>
@@ -355,6 +372,9 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         <input type="color" aria-label={'MA '+(i+1)+' color'} value={d.color}
           style={{width:36,height:30,padding:2,boxSizing:'border-box'}}
           onChange={event=>editAverage(d.key,{color:event.target.value})}/>
+        <button type="button" className="btn-small" aria-label={'Remove '+d.type+' '+d.period}
+          title={'Remove '+d.type+' '+d.period} style={{minHeight:30,padding:0,color:'#ff7d8c'}}
+          onClick={()=>updateAverages(averages=>averages.filter(average=>average.key!==d.key))}>×</button>
       </div>)}
     </div>}
     <div ref={plot} style={{position:'relative',height:live?undefined:350,flex:live?1:undefined,minHeight:100,overflow:'hidden'}}>
