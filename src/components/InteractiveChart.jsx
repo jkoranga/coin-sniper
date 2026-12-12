@@ -141,6 +141,11 @@ function useChartData(alert, tf, live, retry) {
   return {data,status}
 }
 
+const maField = {
+  width:'100%', minWidth:0, height:30, boxSizing:'border-box',
+  color:'#e1ebf5', background:'#151e29', border:'1px solid #354050',
+  borderRadius:5, padding:'0 4px', fontSize:12
+}
 const pickerRowHeight = 26
 const pickerHeight = 72
 
@@ -356,7 +361,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       {allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}
     </div>
     <div style={{...row,justifyContent:'space-between'}} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}<div style={{...row,flex:1,minWidth:0,padding:0}}>{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,display:'inline-flex',alignItems:'center',gap:4,minHeight:34,padding:'0 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}} onChange={()=>editAverage(d.key,{hidden:!isHidden(d)})}/> {d.label}{showAverageValues&&!isHidden(d)&&!waitingForSelection&&<span style={{fontVariantNumeric:'tabular-nums',opacity:.85}}>{price(visible.at(-1)?.[d.key])}</span>}</label>)}</div></div>
-    {editing&&<div aria-label="Moving average settings" style={{maxHeight:'30vh',overflowY:'auto',flexShrink:0}}>
+    {editing&&<div aria-label="Moving average settings" style={{colorScheme:'dark',color:'#e1ebf5',background:'#0d141e',borderRadius:6,paddingInline:4,maxHeight:'30vh',overflowY:'auto',flexShrink:0}}>
       <label style={{...row,fontSize:12}}><input type="checkbox" checked={showAverageValues} onChange={event=>setShowAverageValues(event.target.checked)}/> Show MA values</label>
       <div style={{...row,justifyContent:'space-between',fontSize:12,color:'#aebdca'}}>
         <span>Moving averages · {actual}</span>
@@ -367,10 +372,10 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
           style={{accentColor:d.color,margin:0,justifySelf:'center'}}
           onChange={event=>editAverage(d.key,{hidden:!event.target.checked})}/>
         <strong style={{color:d.color,fontSize:11}}>MA {i+1}</strong>
-        <select aria-label={'MA '+(i+1)+' type'} value={d.type} onChange={e=>editAverage(d.key,{type:e.target.value})}><option>EMA</option><option>SMA</option></select>
-        <input aria-label={'MA '+(i+1)+' period'} type="number" min="1" max="400" defaultValue={d.period} style={{width:'100%',boxSizing:'border-box'}} onBlur={e=>{const period=clamp(Math.round(Number(e.target.value))||d.period,1,400);e.target.value=period;editAverage(d.key,{period})}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>
+        <select aria-label={'MA '+(i+1)+' type'} style={maField} value={d.type} onChange={e=>editAverage(d.key,{type:e.target.value})}><option>EMA</option><option>SMA</option></select>
+        <input aria-label={'MA '+(i+1)+' period'} type="number" min="1" max="400" defaultValue={d.period} style={maField} onBlur={e=>{const period=clamp(Math.round(Number(e.target.value))||d.period,1,400);e.target.value=period;editAverage(d.key,{period})}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>
         <input type="color" aria-label={'MA '+(i+1)+' color'} value={d.color}
-          style={{width:36,height:30,padding:2,boxSizing:'border-box'}}
+          style={{...maField,width:36,padding:2}}
           onChange={event=>editAverage(d.key,{color:event.target.value})}/>
         <button type="button" className="btn-small" aria-label={'Remove '+d.type+' '+d.period}
           title={'Remove '+d.type+' '+d.period} style={{minHeight:30,padding:0,color:'#ff7d8c'}}
