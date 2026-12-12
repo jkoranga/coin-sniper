@@ -206,6 +206,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   if (!assetOptions.has(alert.symbol)) assetOptions.set(alert.symbol, alert)
   const waitingForSelection = data?.symbol !== alert.symbol || actual !== tf
   const [editing,setEditing]=useState(false)
+  const [showAverageValues,setShowAverageValues]=useState(true)
   const [editedPresets,setEditedPresets]=useState({})
   const settings=useMemo(()=>editedPresets[actual] || chartPreset(actual),[editedPresets,actual])
   const bars=useMemo(()=>chartAverages(data?.bars||[],settings),[data,settings])
@@ -332,8 +333,9 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       <span style={{fontSize:12,color:'#aebdca'}}>{data && waitingForSelection ? `Showing ${data.symbol} · ${actual}` : `${tf} chart`}</span>
       {allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}
     </div>
-    <div style={{...row,justifyContent:'space-between'}} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}<div style={{...row,flex:1,minWidth:0,padding:0}}>{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,display:'inline-flex',alignItems:'center',gap:4,minHeight:34,padding:'0 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!(prev[d.key]??d.optional)}))}/> {d.label}</label>)}</div></div>
+    <div style={{...row,justifyContent:'space-between'}} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}<div style={{...row,flex:1,minWidth:0,padding:0}}>{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,display:'inline-flex',alignItems:'center',gap:4,minHeight:34,padding:'0 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!(prev[d.key]??d.optional)}))}/> {d.label}{showAverageValues&&!isHidden(d)&&!waitingForSelection&&<span style={{fontVariantNumeric:'tabular-nums',opacity:.85}}>{price(visible.at(-1)?.[d.key])}</span>}</label>)}</div></div>
     {editing&&<div aria-label="Moving average settings" style={{maxHeight:'30vh',overflowY:'auto',flexShrink:0}}>
+      <label style={{...row,fontSize:12}}><input type="checkbox" checked={showAverageValues} onChange={event=>setShowAverageValues(event.target.checked)}/> Show MA values</label>
       {settings.map((d,i)=><div key={d.key} style={{...row,display:'grid',gridTemplateColumns:'52px 84px 76px',gap:8}}>
         <strong style={{color:d.color}}>MA {i+1}</strong>
         <select aria-label={'MA '+(i+1)+' type'} value={d.type} onChange={e=>editAverage(d.key,{type:e.target.value})}><option>EMA</option><option>SMA</option></select>
