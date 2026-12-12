@@ -193,7 +193,7 @@ function ChartPicker({ label, options, value, onChange }) {
 
 export default function InteractiveChart({alert, assets = [], onAssetChange, signalMarkers}) {
   const [tf,setTf]=useState(['1m','3m','5m'].includes(alert.timeframe)?'5m':alert.timeframe==='Day'?'1d':alert.timeframe)
-  const [live,setLive]=useState(false), [retry,setRetry]=useState(0), [hidden,setHidden]=useState({})
+  const [live,setLive]=useState(false), [retry,setRetry]=useState(0)
   const [anchor,setAnchor]=useState(null), [bounds,setBounds]=useState(null), [info,setInfo]=useState('')
   const [mode,setMode]=useState('price')
   const plot=useRef(null), gesture=useRef(null), timer=useRef(null)
@@ -207,7 +207,15 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const waitingForSelection = data?.symbol !== alert.symbol || actual !== tf
   const [editing,setEditing]=useState(false)
   const [showAverageValues,setShowAverageValues]=useState(true)
-  const [editedPresets,setEditedPresets]=useState({})
+  const [editedPresets,setEditedPresets]=useState(()=>{
+    try {
+      const saved=JSON.parse(localStorage.getItem('coin-sniper-chart-ma-v1'))
+      return saved && typeof saved==='object' && !Array.isArray(saved) ? saved : {}
+    } catch { return {} }
+  })
+  useEffect(()=>{
+    try { localStorage.setItem('coin-sniper-chart-ma-v1',JSON.stringify(editedPresets)) } catch {}
+  },[editedPresets])
   const settings=useMemo(()=>editedPresets[actual] || chartPreset(actual),[editedPresets,actual])
   const bars=useMemo(()=>chartAverages(data?.bars||[],settings),[data,settings])
   function editAverage(key,patch){setEditedPresets(prev=>({...prev,[actual]:(prev[actual]||settings).map(d=>d.key===key?{...d,...patch}:d)}))}
@@ -219,7 +227,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const end=Math.min(bars.length,Math.max(count,index+1)), start=Math.max(0,end-count)
   const visible=bars.slice(start,end)
   const defs=settings.map(d=>({...d,label:d.type+' '+d.period}))
-  const isHidden=d=>hidden[d.key]??d.optional
+  const isHidden=d=>d.hidden??d.optional
   const enabled=defs.filter(d=>!isHidden(d))
   const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-(w<345?48:52), bottom=h-22-clamp(h*.19,40,142)
   const step=(right-22)/Math.max(visible.length,1), x=i=>10+(i+.5)*step
@@ -333,13 +341,20 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       <span style={{fontSize:12,color:'#aebdca'}}>{data && waitingForSelection ? `Showing ${data.symbol} · ${actual}` : `${tf} chart`}</span>
       {allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}
     </div>
-    <div style={{...row,justifyContent:'space-between'}} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}<div style={{...row,flex:1,minWidth:0,padding:0}}>{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,display:'inline-flex',alignItems:'center',gap:4,minHeight:34,padding:'0 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!(prev[d.key]??d.optional)}))}/> {d.label}{showAverageValues&&!isHidden(d)&&!waitingForSelection&&<span style={{fontVariantNumeric:'tabular-nums',opacity:.85}}>{price(visible.at(-1)?.[d.key])}</span>}</label>)}</div></div>
+    <div style={{...row,justifyContent:'space-between'}} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}<div style={{...row,flex:1,minWidth:0,padding:0}}>{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,display:'inline-flex',alignItems:'center',gap:4,minHeight:34,padding:'0 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}} onChange={()=>editAverage(d.key,{hidden:!isHidden(d)})}/> {d.label}{showAverageValues&&!isHidden(d)&&!waitingForSelection&&<span style={{fontVariantNumeric:'tabular-nums',opacity:.85}}>{price(visible.at(-1)?.[d.key])}</span>}</label>)}</div></div>
     {editing&&<div aria-label="Moving average settings" style={{maxHeight:'30vh',overflowY:'auto',flexShrink:0}}>
       <label style={{...row,fontSize:12}}><input type="checkbox" checked={showAverageValues} onChange={event=>setShowAverageValues(event.target.checked)}/> Show MA values</label>
-      {settings.map((d,i)=><div key={d.key} style={{...row,display:'grid',gridTemplateColumns:'52px 84px 76px',gap:8}}>
-        <strong style={{color:d.color}}>MA {i+1}</strong>
+      <div style={{fontSize:12,color:'#aebdca'}}>Moving averages · {actual}</div>
+      {settings.map((d,i)=><div key={d.key} style={{...row,display:'grid',gridTemplateColumns:'24px 38px minmax(46px,64px) minmax(46px,64px) 36px',gap:5}}>
+        <input type="checkbox" aria-label={'Show MA '+(i+1)} checked={!isHidden(d)}
+          style={{accentColor:d.color,margin:0,justifySelf:'center'}}
+          onChange={event=>editAverage(d.key,{hidden:!event.target.checked})}/>
+        <strong style={{color:d.color,fontSize:11}}>MA {i+1}</strong>
         <select aria-label={'MA '+(i+1)+' type'} value={d.type} onChange={e=>editAverage(d.key,{type:e.target.value})}><option>EMA</option><option>SMA</option></select>
         <input aria-label={'MA '+(i+1)+' period'} type="number" min="1" max="400" defaultValue={d.period} style={{width:'100%',boxSizing:'border-box'}} onBlur={e=>{const period=clamp(Math.round(Number(e.target.value))||d.period,1,400);e.target.value=period;editAverage(d.key,{period})}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>
+        <input type="color" aria-label={'MA '+(i+1)+' color'} value={d.color}
+          style={{width:36,height:30,padding:2,boxSizing:'border-box'}}
+          onChange={event=>editAverage(d.key,{color:event.target.value})}/>
       </div>)}
     </div>}
     <div ref={plot} style={{position:'relative',height:live?undefined:350,flex:live?1:undefined,minHeight:100,overflow:'hidden'}}>
