@@ -141,22 +141,26 @@ function useChartData(alert, tf, live, retry) {
   return {data,status}
 }
 
-const pickerRowHeight = 28
+const pickerRowHeight = 26
+const pickerHeight = 72
 
 function ChartPicker({ label, options, value, onChange }) {
   const wheel = useRef(null)
   const pending = useRef(null)
   const selectedIndex = options.indexOf(value)
+  const [centerIndex, setCenterIndex] = useState(selectedIndex)
   useLayoutEffect(() => {
+    setCenterIndex(selectedIndex)
     wheel.current.scrollTop = Math.max(0, selectedIndex) * pickerRowHeight
     return () => clearTimeout(pending.current)
   }, [selectedIndex])
 
   function selectOnStop(event) {
     const element = event.currentTarget
+    const index = clamp(Math.round(element.scrollTop / pickerRowHeight), 0, options.length - 1)
+    setCenterIndex(index)
     clearTimeout(pending.current)
     pending.current = setTimeout(() => {
-      const index = clamp(Math.round(element.scrollTop / pickerRowHeight), 0, options.length - 1)
       if (index !== selectedIndex && options[index]) onChange(options[index])
     }, 160)
   }
@@ -168,15 +172,22 @@ function ChartPicker({ label, options, value, onChange }) {
       const option = options[selectedIndex + (event.key === 'ArrowDown' ? 1 : -1)]
       if (option) onChange(option)
     }}
-    style={{height:60,minWidth:0,overflowY:'auto',overscrollBehavior:'contain',scrollSnapType:'y mandatory',
-      paddingBlock:16,boxSizing:'border-box',scrollbarWidth:'none',touchAction:'pan-y'}}>
-    {options.map(option => <button type="button" key={option} aria-pressed={option===value}
+    style={{height:pickerHeight,minWidth:0,overflowY:'auto',overscrollBehavior:'contain',scrollSnapType:'y mandatory',
+      paddingBlock:(pickerHeight-pickerRowHeight)/2,boxSizing:'border-box',scrollbarWidth:'none',touchAction:'pan-y'}}>
+    {options.map((option,index) => <button type="button" key={option} aria-pressed={option===value}
       tabIndex={option===value?0:-1} title={option}
-      onClick={() => { clearTimeout(pending.current); onChange(option) }}
+      onClick={() => {
+        clearTimeout(pending.current)
+        if (option===value && index===centerIndex) return
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        wheel.current.scrollTo({top:index*pickerRowHeight,behavior:reducedMotion?'instant':'smooth'})
+        if (index===centerIndex) onChange(option)
+      }}
       style={{display:'block',width:'100%',height:pickerRowHeight,scrollSnapAlign:'center',padding:'0 6px',
         border:0,borderRadius:5,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',
-        background:option===value?'#1b2531':'transparent',color:option===value?'#d6fa76':'#98a9bb',
-        fontSize:12,fontWeight:option===value?700:400,textAlign:'left',cursor:'pointer'}}>{option}</button>)}
+        background:index===centerIndex?'#1b2531':'transparent',color:index===centerIndex?'#d6fa76':'#b8c5d3',
+        opacity:index===centerIndex?1:.55,filter:index===centerIndex?'none':'blur(.45px)',
+        fontSize:12,fontWeight:700,textAlign:'center',cursor:'pointer'}}>{option}</button>)}
   </div>
 }
 
@@ -209,7 +220,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const defs=settings.map(d=>({...d,label:d.type+' '+d.period}))
   const isHidden=d=>hidden[d.key]??d.optional
   const enabled=defs.filter(d=>!isHidden(d))
-  const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-52, bottom=h-22-clamp(h*.19,50,142)
+  const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-(w<345?48:52), bottom=h-22-clamp(h*.19,40,142)
   const step=(right-22)/Math.max(visible.length,1), x=i=>10+(i+.5)*step
   const transform=p=>mode==='log'?Math.log(Math.max(p,1e-15)):p
   const inverse=p=>mode==='log'?Math.exp(p):p
@@ -312,10 +323,10 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const lastPrice = visible.at(-1)?.close
   const lastPriceY = y(lastPrice)
   const showPriceBadge = lastPriceY >= 10 && lastPriceY <= bottom
-  const timeIndexes = [...new Set([0, Math.floor((visible.length - 1) / 2), visible.length - 1])]
+  const timeIndexes = [...new Set((w<320?[0,visible.length-1]:[0,Math.floor((visible.length-1)/2),visible.length-1]))]
   const axisLabel = { textAnchor: 'end', fontFamily: 'monospace', fontSize: 9 }
   const axisLabelX = w - 4
-  const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(9px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
+  const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
     {live&&<div style={{...row,fontSize:13,fontWeight:700}}>{alert.symbol} · {actual}</div>}
     <div style={{...row,position:'static',width:'100%',height:'auto',justifyContent:'space-between'}}>
       <span style={{fontSize:12,color:'#aebdca'}}>{data && waitingForSelection ? `Showing ${data.symbol} · ${actual}` : `${tf} chart`}</span>
@@ -360,7 +371,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     {(status||waitingForSelection)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+alert.symbol+' · '+tf+'…'}</>}</div>}
     {info&&<button onClick={()=>setInfo('')} style={{position:'absolute',top:4,left:6,right:6,background:'#162331',color:'white',padding:6}}>{info}</button>}
     </div>
-    <div style={{display:'grid',gridTemplateColumns:'minmax(64px,140px) minmax(38px,58px) minmax(0,1fr)',
+    <div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(38px,52px) auto',
       alignItems:'center',gap:5,flexShrink:0,borderTop:'1px solid #354050'}}>
       <ChartPicker label="Listed assets" options={[...assetOptions.keys()]} value={alert.symbol}
         onChange={symbol=>{
@@ -371,7 +382,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         }}/>
       <ChartPicker label="Timeframes" options={Object.keys(intervals)} value={tf}
         onChange={next=>{if(next!==tf){reset();setTf(next)}}}/>
-      <div style={{...row,justifyContent:'safe flex-end'}}>{['%','log'].map(m=>button(m,()=>{setMode(mode===m?'price':m);setBounds(null)},mode===m))}{button('Auto',()=>{setBounds(null);setRsiBounds(null)},!bounds&&!rsiBounds)}</div>
+      <div style={{...row,justifyContent:'flex-end',gap:3}}>{['%','log'].map(m=>button(m,()=>{setMode(mode===m?'price':m);setBounds(null)},mode===m))}{button('Auto',()=>{setBounds(null);setRsiBounds(null)},!bounds&&!rsiBounds)}</div>
     </div>
     {live&&<small style={{fontSize:10,color:'#aebdca'}}>Bybit · Last trade</small>}
   </section>
