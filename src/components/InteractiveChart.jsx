@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { attachIndicators, fetchDeltaCandles } from '../utils/deltaScanner.js'
 import { fetchCandles, intervalToMs } from '../utils/scanner.js'
@@ -69,7 +69,7 @@ function useChartData(alert, tf, live, retry) {
   useEffect(() => {
     let active = true, ws, reconnect, heartbeat, frame
     const controller = new AbortController()
-    const publish = (bars) => { if(active) setData({tf,bars:[...bars]}) }
+    const publish = (bars) => { if(active) setData({tf,symbol:alert.symbol,bars:[...bars]}) }
     setStatus('Loading')
     if (!live) {
       const saved = alert.details?.run
@@ -141,7 +141,46 @@ function useChartData(alert, tf, live, retry) {
   return {data,status}
 }
 
-export default function InteractiveChart({alert, signalMarkers}) {
+const pickerRowHeight = 28
+
+function ChartPicker({ label, options, value, onChange }) {
+  const wheel = useRef(null)
+  const pending = useRef(null)
+  const selectedIndex = options.indexOf(value)
+  useLayoutEffect(() => {
+    wheel.current.scrollTop = Math.max(0, selectedIndex) * pickerRowHeight
+    return () => clearTimeout(pending.current)
+  }, [selectedIndex])
+
+  function selectOnStop(event) {
+    const element = event.currentTarget
+    clearTimeout(pending.current)
+    pending.current = setTimeout(() => {
+      const index = clamp(Math.round(element.scrollTop / pickerRowHeight), 0, options.length - 1)
+      if (index !== selectedIndex && options[index]) onChange(options[index])
+    }, 160)
+  }
+
+  return <div role="group" aria-label={label} ref={wheel}
+    onScroll={selectOnStop} onKeyDown={event => {
+      if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return
+      event.preventDefault()
+      const option = options[selectedIndex + (event.key === 'ArrowDown' ? 1 : -1)]
+      if (option) onChange(option)
+    }}
+    style={{height:60,minWidth:0,overflowY:'auto',overscrollBehavior:'contain',scrollSnapType:'y mandatory',
+      paddingBlock:16,boxSizing:'border-box',scrollbarWidth:'none',touchAction:'pan-y'}}>
+    {options.map(option => <button type="button" key={option} aria-pressed={option===value}
+      tabIndex={option===value?0:-1} title={option}
+      onClick={() => { clearTimeout(pending.current); onChange(option) }}
+      style={{display:'block',width:'100%',height:pickerRowHeight,scrollSnapAlign:'center',padding:'0 6px',
+        border:0,borderRadius:5,whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis',
+        background:option===value?'#1b2531':'transparent',color:option===value?'#d6fa76':'#98a9bb',
+        fontSize:12,fontWeight:option===value?700:400,textAlign:'left',cursor:'pointer'}}>{option}</button>)}
+  </div>
+}
+
+export default function InteractiveChart({alert, assets = [], onAssetChange, signalMarkers}) {
   const [tf,setTf]=useState(['1m','3m','5m'].includes(alert.timeframe)?'5m':alert.timeframe==='Day'?'1d':alert.timeframe)
   const [live,setLive]=useState(false), [retry,setRetry]=useState(0), [hidden,setHidden]=useState({})
   const [anchor,setAnchor]=useState(null), [bounds,setBounds]=useState(null), [info,setInfo]=useState('')
@@ -152,6 +191,9 @@ export default function InteractiveChart({alert, signalMarkers}) {
   useEffect(()=>{const el=plot.current;if(!el)return;const obs=new ResizeObserver(([e])=>setSize({w:e.contentRect.width,h:e.contentRect.height}));obs.observe(el);return ()=>{obs.disconnect();clearTimeout(timer.current)}},[live])
   useEffect(()=>{if(!live)return;const exit=e=>{if(e.key==='Escape'){e.stopImmediatePropagation();setLive(false)}};window.addEventListener('keydown',exit,true);return ()=>window.removeEventListener('keydown',exit,true)},[live])
   const actual=data?.tf||tf
+  const assetOptions = new Map(assets.filter(item => item.symbol !== 'WEBPUSH').map(item => [item.symbol, item]))
+  if (!assetOptions.has(alert.symbol)) assetOptions.set(alert.symbol, alert)
+  const waitingForSelection = data?.symbol !== alert.symbol || actual !== tf
   const [editing,setEditing]=useState(false)
   const [editedPresets,setEditedPresets]=useState({})
   const settings=useMemo(()=>editedPresets[actual] || chartPreset(actual),[editedPresets,actual])
@@ -276,7 +318,7 @@ export default function InteractiveChart({alert, signalMarkers}) {
   const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(9px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
     {live&&<div style={{...row,fontSize:13,fontWeight:700}}>{alert.symbol} · {actual}</div>}
     <div style={{...row,position:'static',width:'100%',height:'auto',justifyContent:'space-between'}}>
-      <div style={{...row,flex:1,minWidth:0,padding:0}} aria-label="Chart timeframe">{Object.keys(intervals).map(t=>button(t,()=>{if(tf!==t){reset();setTf(t)}},tf===t))}</div>
+      <span style={{fontSize:12,color:'#aebdca'}}>{data && waitingForSelection ? `Showing ${data.symbol} · ${actual}` : `${tf} chart`}</span>
       {allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}
     </div>
     <div style={{...row,justifyContent:'space-between'}} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}<div style={{...row,flex:1,minWidth:0,padding:0}}>{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,display:'inline-flex',alignItems:'center',gap:4,minHeight:34,padding:'0 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!(prev[d.key]??d.optional)}))}/> {d.label}</label>)}</div></div>
@@ -315,10 +357,18 @@ export default function InteractiveChart({alert, signalMarkers}) {
       {timeIndexes.filter(i=>visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-24)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
     </svg>
     {anchor!==null && <button type="button" className="btn-small" title="Latest candle" aria-label="Latest candle" style={{position:'absolute',bottom:1,right:3,width:40,height:24,fontSize:18,lineHeight:1,padding:0}} onClick={()=>{setAnchor(null);setBounds(null);setInfo('')}}>»</button>}
-    {(status||actual!==tf)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+tf+'…'}</>}</div>}
+    {(status||waitingForSelection)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+alert.symbol+' · '+tf+'…'}</>}</div>}
     {info&&<button onClick={()=>setInfo('')} style={{position:'absolute',top:4,left:6,right:6,background:'#162331',color:'white',padding:6}}>{info}</button>}
     </div>
-    <div style={{...row,justifyContent:'flex-end'}}>{live&&<small style={{marginRight:'auto'}}>Bybit · Last trade</small>}{['%','log'].map(m=>button(m,()=>{setMode(mode===m?'price':m);setBounds(null)},mode===m))}{button('Auto',()=>{setBounds(null);setRsiBounds(null)},!bounds&&!rsiBounds)}</div>
+    <div style={{display:'grid',gridTemplateColumns:'minmax(64px,140px) minmax(38px,58px) minmax(0,1fr)',
+      alignItems:'center',gap:5,flexShrink:0,borderTop:'1px solid #354050'}}>
+      <ChartPicker label="Listed assets" options={[...assetOptions.keys()]} value={alert.symbol}
+        onChange={symbol=>{if(symbol!==alert.symbol){reset();onAssetChange?.(assetOptions.get(symbol))}}}/>
+      <ChartPicker label="Timeframes" options={Object.keys(intervals)} value={tf}
+        onChange={next=>{if(next!==tf){reset();setTf(next)}}}/>
+      <div style={{...row,justifyContent:'safe flex-end'}}>{['%','log'].map(m=>button(m,()=>{setMode(mode===m?'price':m);setBounds(null)},mode===m))}{button('Auto',()=>{setBounds(null);setRsiBounds(null)},!bounds&&!rsiBounds)}</div>
+    </div>
+    {live&&<small style={{fontSize:10,color:'#aebdca'}}>Bybit · Last trade</small>}
   </section>
   return live?createPortal(content,document.body):content
 }
