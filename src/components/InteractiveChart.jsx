@@ -267,33 +267,54 @@ export default function InteractiveChart({alert, signalMarkers}) {
   function reset(){lastTap.current=null;setRsiBounds(null);setZoomCount(null);setAnchor(null);setBounds(null);setInfo('')}
   const allowLive=/^[A-Z0-9]+USDT$/.test(alert.symbol)
   const button=(text,fn,on=false)=><button type="button" key={text} className="btn-small" aria-pressed={on} style={{flexShrink:0,minHeight:34,color:on?'var(--lime)':undefined}} onClick={fn}>{text}</button>
+  const lastPrice = visible.at(-1)?.close
+  const lastPriceY = y(lastPrice)
+  const showPriceBadge = lastPriceY >= 10 && lastPriceY <= bottom
+  const timeIndexes = [...new Set([0, Math.floor((visible.length - 1) / 2), visible.length - 1])]
+  const axisLabel = { textAnchor: 'end', fontFamily: 'monospace', fontSize: 9 }
+  const axisLabelX = w - 4
   const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(9px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
-    <div style={{...row,justifyContent:'space-between'}}><strong>{alert.symbol} · {actual}</strong>{allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}</div>
-    <div style={row} aria-label="Chart timeframe">{Object.keys(intervals).map(t=>button(t,()=>{if(tf!==t){reset();setTf(t)}},tf===t))}</div>
-    <div style={row} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,padding:'4px 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!(prev[d.key]??d.optional)}))}/> {d.label}</label>)}</div>
+    {live&&<div style={{...row,fontSize:13,fontWeight:700}}>{alert.symbol} · {actual}</div>}
+    <div style={{...row,position:'static',width:'100%',height:'auto',justifyContent:'space-between'}}>
+      <div style={{...row,flex:1,minWidth:0,padding:0}} aria-label="Chart timeframe">{Object.keys(intervals).map(t=>button(t,()=>{if(tf!==t){reset();setTf(t)}},tf===t))}</div>
+      {allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}
+    </div>
+    <div style={{...row,justifyContent:'space-between'}} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}<div style={{...row,flex:1,minWidth:0,padding:0}}>{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,display:'inline-flex',alignItems:'center',gap:4,minHeight:34,padding:'0 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}} onChange={()=>setHidden(prev=>({...prev,[d.key]:!(prev[d.key]??d.optional)}))}/> {d.label}</label>)}</div></div>
     {editing&&<div aria-label="Moving average settings" style={{maxHeight:'30vh',overflowY:'auto',flexShrink:0}}>
-      {settings.map((d,i)=><div key={d.key} style={row}>
+      {settings.map((d,i)=><div key={d.key} style={{...row,display:'grid',gridTemplateColumns:'52px 84px 76px',gap:8}}>
         <strong style={{color:d.color}}>MA {i+1}</strong>
         <select aria-label={'MA '+(i+1)+' type'} value={d.type} onChange={e=>editAverage(d.key,{type:e.target.value})}><option>EMA</option><option>SMA</option></select>
-        <input aria-label={'MA '+(i+1)+' period'} type="number" min="1" max="400" defaultValue={d.period} style={{width:65}} onBlur={e=>{const period=clamp(Math.round(Number(e.target.value))||d.period,1,400);e.target.value=period;editAverage(d.key,{period})}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>
+        <input aria-label={'MA '+(i+1)+' period'} type="number" min="1" max="400" defaultValue={d.period} style={{width:'100%',boxSizing:'border-box'}} onBlur={e=>{const period=clamp(Math.round(Number(e.target.value))||d.period,1,400);e.target.value=period;editAverage(d.key,{period})}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>
       </div>)}
     </div>}
     <div ref={plot} style={{position:'relative',height:live?undefined:350,flex:live?1:undefined,minHeight:100,overflow:'hidden'}}>
     <svg width="100%" height="100%" style={{touchAction:'none',display:'block'}} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
-      {Array.from({length:6},(_,i)=>{const value=low+(high-low)*i/5, py=y(inverse(value));return <g key={i}><path d={'M8 '+py+' H'+right} stroke="#28313c"/><text x={right+4} y={py+4} fill="#aebdca" fontSize="10">{label(inverse(value))}</text></g>})}
+      <line x1={right} x2={right} y1={0} y2={h-17} stroke="#354050"/>
+      {Array.from({length:6},(_,i)=>{
+        const value=inverse(low+(high-low)*i/5), py=y(value)
+        return <g key={i}>
+          <line x1={8} x2={right} y1={py} y2={py} stroke="#28313c"/>
+          {(!showPriceBadge || Math.abs(py-lastPriceY)>=15) &&
+            <text {...axisLabel} x={axisLabelX} y={py+3} fill="#aebdca">{label(value)}</text>}
+        </g>
+      })}
       <svg width={right} height={bottom+1} overflow="hidden">
       {enabled.map(d=><polyline key={d.key} fill="none" stroke={d.color} strokeWidth="1.5" points={visible.map((b,i)=>Number.isFinite(b[d.key])?x(i)+','+y(b[d.key]):'').join(' ')}/>)}
       {visible.map((b,i)=>{const col=b.close>=b.open?'#22cf92':'#fc576c';return <g key={b.time} stroke={col}><line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)}/><rect fill={col} x={x(i)-step*.28} width={step*.56} y={Math.min(y(b.open),y(b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/></g>})}
-      {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={x(m.index)} y={m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14} fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}>{m.sell?'▼':'▲'}{m.label}</text>)}
+      {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={clamp(x(m.index),24,right-24)} y={clamp(m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14,12,bottom-4)} textAnchor="middle" fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}>{m.sell?'▼':'▲'}{m.label}</text>)}
       </svg>
-      {visible.length>0&&(()=>{const p=visible.at(-1).close, py=y(p);return py>=10&&py<=bottom?<g><line x1={x(visible.length-1)} x2={right} y1={py} y2={py} stroke="#48d89b" strokeDasharray="3 3"/><rect x={right} y={py-9} width={w-right} height={18} rx={3} fill="#116c51"/><text x={right+4} y={py+4} fontSize="10" fill="white">{label(p)}</text></g>:null})()}
+      {showPriceBadge && <g>
+        <line x1={x(visible.length-1)} x2={right} y1={lastPriceY} y2={lastPriceY} stroke="#48d89b" strokeDasharray="3 3"/>
+        <rect x={right+1} y={lastPriceY-8} width={w-right-1} height={16} rx={3} fill="#116c51"/>
+        <text {...axisLabel} x={axisLabelX} y={lastPriceY+3} fill="white">{label(lastPrice)}</text>
+      </g>}
       <line x1={8} x2={w} y1={bottom+6} y2={bottom+6} stroke="#354050"/>
       <text x={10} y={bottom+17} fill="#bc9aff" fontSize="9">RSI 14</text>
-      {[40,50,60].filter(level=>level>=rsiLow&&level<=rsiHigh).map(level=><g key={level}><line x1={8} x2={right} y1={rsiY(level)} y2={rsiY(level)} stroke={level===50?'#586779':'#394554'} strokeDasharray="4 4"/><text x={right+4} y={rsiY(level)+3} fill="#abb7c7" fontSize="9">{level}</text></g>)}
+      {[40,50,60].filter(level=>level>=rsiLow&&level<=rsiHigh).map(level=><g key={level}><line x1={8} x2={right} y1={rsiY(level)} y2={rsiY(level)} stroke={level===50?'#586779':'#394554'} strokeDasharray="4 4"/><text {...axisLabel} x={axisLabelX} y={rsiY(level)+3} fill="#abb7c7">{level}</text></g>)}
       <svg y={bottom+6} width={right} height={h-bottom-23} viewBox={`0 ${bottom+6} ${right} ${h-bottom-23}`} overflow="hidden"><polyline fill="none" stroke="#b388ff" strokeWidth="1.5" points={visible.map((b,i)=>Number.isFinite(b.rsi14)?x(i)+','+rsiY(b.rsi14):'').join(' ')}/></svg>
-      {[0,Math.floor(visible.length/2),visible.length-1].filter((i,j,a)=>i>=0&&a.indexOf(i)===j&&visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-20)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
+      {timeIndexes.filter(i=>visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-24)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
     </svg>
-    {anchor!==null && <button type="button" className="btn-small" title="Latest candle" aria-label="Latest candle" style={{position:'absolute',bottom:3,right:3,width:40,height:32,fontSize:20,lineHeight:1}} onClick={()=>{setAnchor(null);setBounds(null);setInfo('')}}>»</button>}
+    {anchor!==null && <button type="button" className="btn-small" title="Latest candle" aria-label="Latest candle" style={{position:'absolute',bottom:1,right:3,width:40,height:24,fontSize:18,lineHeight:1,padding:0}} onClick={()=>{setAnchor(null);setBounds(null);setInfo('')}}>»</button>}
     {(status||actual!==tf)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+tf+'…'}</>}</div>}
     {info&&<button onClick={()=>setInfo('')} style={{position:'absolute',top:4,left:6,right:6,background:'#162331',color:'white',padding:6}}>{info}</button>}
     </div>
