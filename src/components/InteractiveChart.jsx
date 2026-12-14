@@ -229,6 +229,13 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   function editAverage(key, patch) {
     updateAverages(averages=>averages.map(average=>average.key===key?{...average,...patch}:average))
   }
+  function resetAverages() {
+    setEditedPresets(previous => {
+      const next = {...previous}
+      delete next[actual]
+      return next
+    })
+  }
   function addAverage() {
     const key = actual + '-' + crypto.randomUUID()
     updateAverages(averages=>{
@@ -365,7 +372,10 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       <label style={{...row,fontSize:12}}><input type="checkbox" checked={showAverageValues} onChange={event=>setShowAverageValues(event.target.checked)}/> Show MA values</label>
       <div style={{...row,justifyContent:'space-between',fontSize:12,color:'#aebdca'}}>
         <span>Moving averages · {actual}</span>
-        {button('+ Add EMA',addAverage)}
+        <div style={{display:'flex',gap:4}}>
+          {button('Reset',resetAverages)}
+          {button('+ Add EMA',addAverage)}
+        </div>
       </div>
       {settings.map((d,i)=><div key={d.key} style={{...row,display:'grid',gridTemplateColumns:'24px 38px minmax(46px,64px) minmax(46px,64px) 36px 32px',gap:5}}>
         <input type="checkbox" aria-label={'Show MA '+(i+1)} checked={!isHidden(d)}
@@ -373,7 +383,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
           onChange={event=>editAverage(d.key,{hidden:!event.target.checked})}/>
         <strong style={{color:d.color,fontSize:11}}>MA {i+1}</strong>
         <select aria-label={'MA '+(i+1)+' type'} style={maField} value={d.type} onChange={e=>editAverage(d.key,{type:e.target.value})}><option>EMA</option><option>SMA</option></select>
-        <input aria-label={'MA '+(i+1)+' period'} type="number" min="1" max="400" defaultValue={d.period} style={maField} onBlur={e=>{const period=clamp(Math.round(Number(e.target.value))||d.period,1,400);e.target.value=period;editAverage(d.key,{period})}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>
+        <input key={d.period} aria-label={'MA '+(i+1)+' period'} type="number" min="1" max="400" defaultValue={d.period} style={maField} onBlur={e=>{const period=clamp(Math.round(Number(e.target.value))||d.period,1,400);e.target.value=period;editAverage(d.key,{period})}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/>
         <input type="color" aria-label={'MA '+(i+1)+' color'} value={d.color}
           style={{...maField,width:36,padding:2}}
           onChange={event=>editAverage(d.key,{color:event.target.value})}/>
