@@ -34,14 +34,17 @@ const defaultPeriods = [9,20,40,50,100,200]
 const timeframePeriods = {
   '1m':[75,150,50,300], '3m':[25,50,100,200,16],
   '5m':[10,15,30,60,120,240], '15m':[5,10,20,40,80,160],
-  '1h':[10,25,50,5], '4h':[10,30,60,180,360], '1d':[10,20,40,80,160]
+  '1h':[5,10,20,40,120,240], '4h':[10,30,60,180,360], '1d':[10,20,40,80,160]
 }
 const timeframeColors = {
   '1m': {50:'#7dd3fc',300:'#6d28d9'},
   '3m': {25:'#ffb454',50:'#4dabf7',100:'#b388ff',200:'#9ca3af'},
   '5m': {10:'#7dd3fc',15:'#ff5252',30:'#4dabf7',60:'#f783ac',120:'#9ca3af',240:'#f783ac'},
-  '15m': {5:'#ff5252',10:'#4dabf7',20:'#f783ac',40:'#9ca3af',80:'#fbcfe8',160:'#6b7280'}
+  '15m': {5:'#ff5252',10:'#4dabf7',20:'#f783ac',40:'#9ca3af',80:'#fbcfe8',160:'#6b7280'},
+  '1h': {5:'#f783ac',10:'#9ca3af',20:'#f783ac',40:'#9ca3af',120:'#ff5252',240:'#f783ac'}
 }
+
+const boldEmaPeriods = {'15m':[80,160], '1h':[20,40,120]}
 
 function chartPreset(tf){
   const periods=timeframePeriods[tf] || defaultPeriods
@@ -411,7 +414,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         </g>
       })}
       <svg width={right} height={bottom+1} overflow="hidden">
-      {enabled.map(d=><polyline key={d.key} fill="none" stroke={d.color} strokeWidth={actual==='15m' && d.type==='EMA' && (d.period===80 || d.period===160) ? 2.6 : 1.5} points={visible.map((b,i)=>Number.isFinite(b[d.key])?x(i)+','+y(b[d.key]):'').join(' ')}/>)}
+      {enabled.map(d=><polyline key={d.key} fill="none" stroke={d.color} strokeWidth={d.type==='EMA' && boldEmaPeriods[actual]?.includes(d.period) ? 2.6 : 1.5} points={visible.map((b,i)=>Number.isFinite(b[d.key])?x(i)+','+y(b[d.key]):'').join(' ')}/>)}
       {visible.map((b,i)=>{const col=b.close>=b.open?'#22cf92':'#fc576c';return <g key={b.time} stroke={col}><line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)}/><rect fill={col} x={x(i)-step*.28} width={step*.56} y={Math.min(y(b.open),y(b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/></g>})}
       {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={clamp(x(m.index),24,right-24)} y={clamp(m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14,12,bottom-4)} textAnchor="middle" fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}>{m.sell?'▼':'▲'}{m.label}</text>)}
       </svg>
