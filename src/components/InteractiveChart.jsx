@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { attachIndicators, fetchDeltaCandles } from '../utils/deltaScanner.js'
 import { fetchCandles, intervalToMs } from '../utils/scanner.js'
 
-const intervals = {'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','4h':'240','1d':'D'}
+const intervals = {'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','4h':'240','1d':'D','1w':'W'}
 const row = {display:'flex',gap:6,overflowX:'auto',flexShrink:0,alignItems:'center',whiteSpace:'nowrap',padding:'4px 0'}
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v))
 const price = n => Number.isFinite(n) ? Number(n.toPrecision(6)).toString() : '—'
@@ -34,7 +34,7 @@ const defaultPeriods = [9,20,40,50,100,200]
 const timeframePeriods = {
   '1m':[75,150,50,300], '3m':[25,50,100,200,16],
   '5m':[10,15,30,60,120,240], '15m':[5,10,20,40,80,160],
-  '1h':[5,10,20,40,120,240], '4h':[5,10,30,60,180,360], '1d':[10,20,40,80,160]
+  '1h':[5,10,20,40,120,240], '4h':[5,10,30,60,180,360], '1d':[10,20,40,80,160], '1w':[5,10,20,40]
 }
 const timeframeColors = {
   '1m': {50:'#7dd3fc',300:'#6d28d9'},
@@ -42,10 +42,11 @@ const timeframeColors = {
   '5m': {10:'#7dd3fc',15:'#ff5252',30:'#4dabf7',60:'#f783ac',120:'#9ca3af',240:'#f783ac'},
   '15m': {5:'#ff5252',10:'#4dabf7',20:'#f783ac',40:'#9ca3af',80:'#fbcfe8',160:'#6b7280'},
   '1h': {5:'#f783ac',10:'#9ca3af',20:'#f783ac',40:'#9ca3af',120:'#ff5252',240:'#f783ac'},
-  '4h': {5:'#f783ac',10:'#9ca3af',30:'#ff5252',60:'#4dabf7',180:'#f783ac',360:'#9ca3af'}
+  '4h': {5:'#f783ac',10:'#9ca3af',30:'#ff5252',60:'#4dabf7',180:'#f783ac',360:'#9ca3af'},
+  '1w': {5:'#f783ac',10:'#9ca3af',20:'#f783ac',40:'#9ca3af'}
 }
 
-const boldEmaPeriods = {'15m':[80,160], '1h':[20,40,120], '4h':[30,60,180]}
+const boldEmaPeriods = {'15m':[80,160], '1h':[20,40,120], '4h':[30,60,180], '1w':[20,40]}
 
 function chartPreset(tf){
   const periods=timeframePeriods[tf] || defaultPeriods
@@ -74,6 +75,21 @@ function chartAverages(history, settings) {
   return result
 }
 
+function weeklyCandles(dailyBars) {
+  const weeks = new Map()
+  const weekSize = intervalToMs('1w')
+  const monday = Date.UTC(1970, 0, 5)
+  for (const bar of dailyBars) {
+    const time = monday + Math.floor((bar.time - monday) / weekSize) * weekSize
+    const week = weeks.get(time)
+    weeks.set(time, week ? {
+      ...week, high:Math.max(week.high,bar.high), low:Math.min(week.low,bar.low),
+      close:bar.close, volume:week.volume+bar.volume
+    } : {time,open:bar.open,high:bar.high,low:bar.low,close:bar.close,volume:bar.volume})
+  }
+  return attachIndicators([...weeks.values()])
+}
+
 function useChartData(alert, tf, live, retry) {
   const [data,setData] = useState(null)
   const [status,setStatus] = useState('Loading')
@@ -88,6 +104,9 @@ function useChartData(alert, tf, live, retry) {
       const fetcher = /^(STOCK|ITICK):/.test(alert.symbol) ? fetchCandles : fetchDeltaCandles
       Promise.resolve().then(async () => {
         if (same && saved?.length >= 2 && alert.symbol==='WEBPUSH') return saved
+        if (tf==='1w' && fetcher===fetchCandles) {
+          return weeklyCandles(await fetchCandles(alert.symbol,'1d',500))
+        }
         try { const result=await fetcher(alert.symbol,tf,400); if(same && saved?.length>=2){
           const older=(result||[]).filter(b=>b.time<saved[0].time)
           return older.at(-1)?.time+intervalToMs(tf)===saved[0].time?[...older,...saved]:saved
@@ -105,8 +124,10 @@ function useChartData(alert, tf, live, retry) {
         const socket = ws
         const valid = () => active && socket === ws && socket.readyState === 1
         const apply = trade => {
-          const time = Math.floor(Number(trade.T)/intervalToMs(tf))*intervalToMs(tf)
-          const p = Number(trade.p), last = bars.at(-1)
+          const last = bars.at(-1), duration = intervalToMs(tf)
+          const origin = tf==='1w' ? last.time : 0
+          const time = origin + Math.floor((Number(trade.T)-origin)/duration)*duration
+          const p = Number(trade.p)
           if (!(p>0) || !Number.isFinite(time) || time<last.time || trade.T <= snapshotTime) return
           if(time>last.time) updateChartIndicators(bars,bars.length-1)
           if(time>last.time) bars.push({time,open:p,high:p,low:p,close:p,volume:Number(trade.v)})
@@ -428,7 +449,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       <text x={10} y={bottom+17} fill="#bc9aff" fontSize="9">RSI 14</text>
       {[40,50,60].filter(level=>level>=rsiLow&&level<=rsiHigh).map(level=><g key={level}><line x1={8} x2={right} y1={rsiY(level)} y2={rsiY(level)} stroke={level===50?'#586779':'#394554'} strokeDasharray="4 4"/><text {...axisLabel} x={axisLabelX} y={rsiY(level)+3} fill="#abb7c7">{level}</text></g>)}
       <svg y={bottom+6} width={right} height={h-bottom-23} viewBox={`0 ${bottom+6} ${right} ${h-bottom-23}`} overflow="hidden"><polyline fill="none" stroke="#b388ff" strokeWidth="1.5" points={visible.map((b,i)=>Number.isFinite(b.rsi14)?x(i)+','+rsiY(b.rsi14):'').join(' ')}/></svg>
-      {timeIndexes.filter(i=>visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-24)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
+      {timeIndexes.filter(i=>visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-24)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{actual==='1w' ? new Date(visible[i].time).toLocaleDateString([],{month:'short',day:'numeric',timeZone:'UTC'}) : new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
     </svg>
     {anchor!==null && <button type="button" className="btn-small" title="Latest candle" aria-label="Latest candle" style={{position:'absolute',bottom:1,right:3,width:40,height:24,fontSize:18,lineHeight:1,padding:0}} onClick={()=>{setAnchor(null);setBounds(null);setInfo('')}}>»</button>}
     {(status||waitingForSelection)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+alert.symbol+' · '+tf+'…'}</>}</div>}
