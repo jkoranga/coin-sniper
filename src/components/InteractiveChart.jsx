@@ -36,12 +36,14 @@ const timeframePeriods = {
   '5m':[30,60,120,15,10], '15m':[10,20,40,80,160],
   '1h':[10,25,50,5], '4h':[10,30,60,180,360], '1d':[10,20,40,80,160]
 }
+const oneMinuteColors = {50:'#7dd3fc',300:'#6d28d9'}
+
 function chartPreset(tf){
   const periods=timeframePeriods[tf] || defaultPeriods
   const extras=defaultPeriods.filter(period=>!periods.includes(period))
   return [...periods,...extras].slice(0,6).map((period,i)=>({
     key:tf+'-ma'+i, period, type:'EMA', optional:i>=periods.length,
-    color:['#4dabf7','#b388ff','#aab2bd','#ffb454','#36d6b5','#f783ac'][i]
+    color:(tf==='1m' ? oneMinuteColors[period] : undefined) ?? ['#4dabf7','#b388ff','#aab2bd','#ffb454','#36d6b5','#f783ac'][i]
   }))
 }
 
