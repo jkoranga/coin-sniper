@@ -75,6 +75,38 @@ function chartAverages(history, settings) {
   return result
 }
 
+const defaultRsiSettings = {
+  visible:true, length:14, color:'#b388ff', width:1.5, showValue:true,
+  showLevels:true, levels:[40,50,60], levelColors:['#66758a','#8d9cb0','#66758a'],
+  dashed:true, fill:true, fillColor:'#b388ff', front:true, scale:'auto', min:0, max:100
+}
+
+function calculateRsi(bars, length) {
+  let gain=0, loss=0
+  return bars.map((bar,index)=>{
+    if (!index) return null
+    const change=bar.close-bars[index-1].close
+    const up=Math.max(0,change), down=Math.max(0,-change)
+    if (index<=length) {
+      gain+=up/length
+      loss+=down/length
+    } else {
+      gain=(gain*(length-1)+up)/length
+      loss=(loss*(length-1)+down)/length
+    }
+    if (index<length) return null
+    return loss===0 ? (gain===0 ? 50 : 100) : 100-100/(1+gain/loss)
+  })
+}
+
+function readIndicatorSettings() {
+  try {
+    const saved=JSON.parse(localStorage.getItem('coin-sniper-chart-indicators-v1'))
+    return {showAverages:saved?.showAverages!==false,showValues:saved?.showValues!==false,
+      rsi:{...defaultRsiSettings,...saved?.rsi}}
+  } catch { return {showAverages:true,showValues:true,rsi:defaultRsiSettings} }
+}
+
 function weeklyCandles(dailyBars) {
   const weeks = new Map()
   const weekSize = intervalToMs('1w')
@@ -242,8 +274,16 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const assetOptions = new Map(assets.filter(item => item.symbol !== 'WEBPUSH').map(item => [item.symbol, item]))
   if (!assetOptions.has(alert.symbol)) assetOptions.set(alert.symbol, alert)
   const waitingForSelection = data?.symbol !== alert.symbol || actual !== tf
-  const [editing,setEditing]=useState(false)
-  const [showAverageValues,setShowAverageValues]=useState(true)
+  const [editing,setEditing]=useState(null)
+  const [indicatorSettings,setIndicatorSettings]=useState(readIndicatorSettings)
+  const {showAverages,showValues:showAverageValues,rsi}=indicatorSettings
+  useEffect(()=>{
+    try { localStorage.setItem('coin-sniper-chart-indicators-v1',JSON.stringify(indicatorSettings)) } catch {}
+  },[indicatorSettings])
+  function editRsi(patch) {
+    setRsiBounds(null)
+    setIndicatorSettings(previous=>({...previous,rsi:{...previous.rsi,...patch}}))
+  }
   const [editedPresets,setEditedPresets]=useState(()=>{
     try {
       const saved=JSON.parse(localStorage.getItem('coin-sniper-chart-ma-v1'))
@@ -286,8 +326,8 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const visible=bars.slice(start,end)
   const defs=settings.map(d=>({...d,label:d.type+' '+d.period}))
   const isHidden=d=>d.hidden??d.optional
-  const enabled=defs.filter(d=>!isHidden(d))
-  const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-(w<345?48:52), bottom=h-22-clamp(h*.19,40,142)
+  const enabled=showAverages ? defs.filter(d=>!isHidden(d)) : []
+  const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-(w<345?48:52), bottom=h-22-(rsi.visible?clamp(h*.21,40,150):0)
   const step=(right-22)/Math.max(visible.length,1), x=i=>10+(i+.5)*step
   const transform=p=>mode==='log'?Math.log(Math.max(p,1e-15)):p
   const inverse=p=>mode==='log'?Math.exp(p):p
@@ -297,13 +337,17 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const [low,high]=bounds||[lo-span*.16,hi+span*.16]
   const y=p=>bottom-(transform(p)-low)/(high-low)*(bottom-10)
   const label=p=>mode==='%'&&visible[0]?.open?((p/visible[0].open-1)*100).toFixed(2)+'%':price(p)
-  const rsiValues=visible.map(b=>b.rsi14).filter(Number.isFinite)
-  const rsiMin=Math.min(40,...rsiValues), rsiMax=Math.max(60,...rsiValues)
-  const pad=(rsiMax-rsiMin)*.1
+  const rsiSeries=useMemo(()=>calculateRsi(data?.bars||[],rsi.length),[data,rsi.length])
+  const visibleRsi=visible.map((_,i)=>rsiSeries[start+i])
+  const rsiValues=visibleRsi.filter(Number.isFinite)
+  const levels=rsi.showLevels ? rsi.levels : []
+  const rsiMin=Math.min(50,...levels,...rsiValues), rsiMax=Math.max(50,...levels,...rsiValues)
+  const pad=Math.max(1,rsiMax-rsiMin)*.1
   const [rsiBounds,setRsiBounds]=useState(null)
   const lastTap=useRef(null)
-  const [rsiLow,rsiHigh]=rsiBounds??[Math.max(0,rsiMin-pad),Math.min(100,rsiMax+pad)]
+  const [rsiLow,rsiHigh]=rsiBounds??(rsi.scale==='fixed'?[rsi.min,rsi.max]:[Math.max(0,rsiMin-pad),Math.min(100,rsiMax+pad)])
   const rsiY=value=>h-18-(value-rsiLow)/(rsiHigh-rsiLow)*(h-36-bottom)
+  const rsiLast=visibleRsi.at(-1)
   function zoom(span, focusBar, fraction){
     if(!bars.length)return
     const n=clamp(Math.round(span),Math.min(6,bars.length),Math.min(600,bars.length))
@@ -353,10 +397,10 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     }
     const rect=plot.current.getBoundingClientRect(), px=e.clientX-rect.left
     const i=clamp(Math.floor((px-10)/step),0,visible.length-1)
-    gesture.current={x:e.clientX,y:e.clientY,end,low,high,axis:px<right?null:e.clientY-rect.top>bottom+6?'rsi':'price',rsiLow,rsiHigh,time:e.timeStamp,id:e.pointerId}
+    gesture.current={x:e.clientX,y:e.clientY,end,low,high,axis:px<right?null:rsi.visible && e.clientY-rect.top>bottom+6?'rsi':'price',rsiLow,rsiHigh,time:e.timeStamp,id:e.pointerId}
     e.currentTarget.setPointerCapture(e.pointerId)
     clearTimeout(timer.current)
-    if(px<right && visible[i])timer.current=setTimeout(()=>{const b=visible[i];setInfo([new Date(b.time).toLocaleString(),'O '+price(b.open),'H '+price(b.high),'L '+price(b.low),'C '+price(b.close),...enabled.map(d=>d.label+' '+price(b[d.key]))].join(' · '))},420)
+    if(px<right && visible[i])timer.current=setTimeout(()=>{const b=visible[i];setInfo([new Date(b.time).toLocaleString(),'O '+price(b.open),'H '+price(b.high),'L '+price(b.low),'C '+price(b.close),...enabled.map(d=>d.label+' '+price(b[d.key])),...(rsi.visible&&Number.isFinite(visibleRsi[i])?['RSI '+visibleRsi[i].toFixed(2)]:[])].join(' · '))},420)
   }
   function move(e){
     if(!pointers.current.has(e.pointerId))return
@@ -393,15 +437,43 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const timeIndexes = [...new Set((w<320?[0,visible.length-1]:[0,Math.floor((visible.length-1)/2),visible.length-1]))]
   const axisLabel = { textAnchor: 'end', fontFamily: 'monospace', fontSize: 9 }
   const axisLabelX = w - 4
+  const drawAverages = front => enabled.filter(d=>(d.front===true)===front).map(d=>
+    <polyline key={d.key} fill="none" stroke={d.color} strokeWidth={d.width ?? (d.type==='EMA' && boldEmaPeriods[actual]?.includes(d.period) ? 2.6 : 1.5)}
+      strokeLinejoin="round" strokeLinecap="round" pointerEvents="none"
+      points={visible.map((b,i)=>Number.isFinite(b[d.key])?x(i)+','+y(b[d.key]):'').join(' ')}/>)
+  const panelStyle={colorScheme:'dark',color:'#e1ebf5',background:'#0d141e',borderRadius:6,
+    padding:'4px 6px',maxHeight:'32vh',overflowY:'auto',flexShrink:0,fontSize:12}
+  const toggleSetting=(label,checked,change)=><label style={{display:'inline-flex',alignItems:'center',gap:4,minHeight:28}}>
+    <input type="checkbox" checked={checked} onChange={event=>change(event.target.checked)}/>{label}
+  </label>
+  const numberField=(label,value,min,max,step,change)=><input key={label+value} type="number" aria-label={label}
+    defaultValue={value} min={min} max={max} step={step} style={maField}
+    onBlur={event=>{
+      const input=event.currentTarget
+      const next=Number.isFinite(input.valueAsNumber)?clamp(input.valueAsNumber,min,max):value
+      input.value=next
+      if (next!==value) change(next)
+    }}
+    onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/>
+  const colorField=(label,value,change)=><input type="color" aria-label={label} title={label} value={value}
+    style={{...maField,width:32,padding:2}} onChange={event=>change(event.target.value)}/>
+  const rsiGuides=rsi.levels.map((level,i)=>({level,color:rsi.levelColors[i]}))
+    .filter(({level})=>rsi.showLevels && level>=rsiLow && level<=rsiHigh)
+  const rsiValueVisible=rsi.showValue&&Number.isFinite(rsiLast)&&rsiLast>=rsiLow&&rsiLast<=rsiHigh
+  const rsiGuideLines=rsiGuides.map(({level,color})=><line key={level} x1={8} x2={right}
+    y1={rsiY(level)} y2={rsiY(level)} stroke={color} strokeDasharray={rsi.dashed?'4 4':undefined}/>)
   const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
     {live&&<div style={{...row,fontSize:13,fontWeight:700}}>{alert.symbol} · {actual}</div>}
     <div style={{...row,position:'static',width:'100%',height:'auto',justifyContent:'space-between'}}>
       <span style={{fontSize:12,color:'#aebdca'}}>{data && waitingForSelection ? `Showing ${data.symbol} · ${actual}` : `${tf} chart`}</span>
       {allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}
     </div>
-    <div style={{...row,justifyContent:'space-between'}} aria-label="Chart indicators">{button("MA ⚙",()=>setEditing(!editing),editing)}<div style={{...row,flex:1,minWidth:0,padding:0}}>{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,display:'inline-flex',alignItems:'center',gap:4,minHeight:34,padding:'0 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}} onChange={()=>editAverage(d.key,{hidden:!isHidden(d)})}/> {d.label}{showAverageValues&&!isHidden(d)&&!waitingForSelection&&<span style={{fontVariantNumeric:'tabular-nums',opacity:.85}}>{price(visible.at(-1)?.[d.key])}</span>}</label>)}</div></div>
-    {editing&&<div aria-label="Moving average settings" style={{colorScheme:'dark',color:'#e1ebf5',background:'#0d141e',borderRadius:6,paddingInline:4,maxHeight:'30vh',overflowY:'auto',flexShrink:0}}>
-      <label style={{...row,fontSize:12}}><input type="checkbox" checked={showAverageValues} onChange={event=>setShowAverageValues(event.target.checked)}/> Show MA values</label>
+    <div style={{...row,justifyContent:'space-between'}} aria-label="Chart indicators">{button('MA ⚙',()=>setEditing(editing==='ma'?null:'ma'),editing==='ma')}{button('RSI ⚙',()=>setEditing(editing==='rsi'?null:'rsi'),editing==='rsi')}<div style={{...row,flex:1,minWidth:0,padding:0}}>{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,display:'inline-flex',alignItems:'center',gap:4,minHeight:34,padding:'0 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}} onChange={()=>editAverage(d.key,{hidden:!isHidden(d)})}/> {d.label}{showAverageValues&&showAverages&&!isHidden(d)&&!waitingForSelection&&<span style={{fontVariantNumeric:'tabular-nums',opacity:.85}}>{price(visible.at(-1)?.[d.key])}</span>}</label>)}</div></div>
+    {editing==='ma'&&<div aria-label="Moving average settings" style={panelStyle}>
+      <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
+        {toggleSetting('Show EMA / SMA',showAverages,show=>setIndicatorSettings(previous=>({...previous,showAverages:show})))}
+        {toggleSetting('Show MA values',showAverageValues,show=>setIndicatorSettings(previous=>({...previous,showValues:show})))}
+      </div>
       <div style={{...row,justifyContent:'space-between',fontSize:12,color:'#aebdca'}}>
         <span>Moving averages · {actual}</span>
         <div style={{display:'flex',gap:4}}>
@@ -409,7 +481,8 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
           {button('+ Add EMA',addAverage)}
         </div>
       </div>
-      {settings.map((d,i)=><div key={d.key} style={{...row,display:'grid',gridTemplateColumns:'24px 38px minmax(46px,64px) minmax(46px,64px) 36px 32px',gap:5}}>
+      {settings.map((d,i)=><div key={d.key} style={{...row,display:'flex',flexWrap:'wrap',gap:5,borderTop:'1px solid #253242'}}>
+        <div style={{display:'grid',alignItems:'center',gridTemplateColumns:'24px 37px 50px 51px 36px 32px',gap:4}}>
         <input type="checkbox" aria-label={'Show MA '+(i+1)} checked={!isHidden(d)}
           style={{accentColor:d.color,margin:0,justifySelf:'center'}}
           onChange={event=>editAverage(d.key,{hidden:!event.target.checked})}/>
@@ -422,7 +495,59 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         <button type="button" className="btn-small" aria-label={'Remove '+d.type+' '+d.period}
           title={'Remove '+d.type+' '+d.period} style={{minHeight:30,padding:0,color:'#ff7d8c'}}
           onClick={()=>updateAverages(averages=>averages.filter(average=>average.key!==d.key))}>×</button>
+        </div>
+        <div style={{display:'flex',alignItems:'center',gap:5}}>
+          <select style={{...maField,width:100}} aria-label={d.type+' '+d.period+' layer'}
+            value={d.front?'front':'back'} onChange={event=>editAverage(d.key,{front:event.target.value==='front'})}>
+            <option value="front">Bring to front</option><option value="back">Send to back</option>
+          </select>
+          <div style={{width:59}}>{numberField(d.type+' '+d.period+' thickness',
+            d.width ?? (d.type==='EMA' && boldEmaPeriods[actual]?.includes(d.period)?2.6:1.5),.5,5,.1,
+            width=>editAverage(d.key,{width}))}</div>
+        </div>
       </div>)}
+    </div>}
+    {editing==='rsi'&&<div aria-label="RSI settings" style={panelStyle}>
+      <div style={{...row,justifyContent:'space-between'}}>
+        <strong>RSI settings</strong>{button('Reset RSI',()=>editRsi(defaultRsiSettings))}
+      </div>
+      <div style={{display:'flex',flexWrap:'wrap',columnGap:12}}>
+        {toggleSetting('Show RSI',rsi.visible,visible=>editRsi({visible}))}
+        {toggleSetting('Show value',rsi.showValue,showValue=>editRsi({showValue}))}
+        {toggleSetting('Show levels',rsi.showLevels,showLevels=>editRsi({showLevels}))}
+        {toggleSetting('Dashed levels',rsi.dashed,dashed=>editRsi({dashed}))}
+        {toggleSetting('Fill range',rsi.fill,fill=>editRsi({fill}))}
+      </div>
+      <div style={{display:'flex',alignItems:'end',flexWrap:'wrap',gap:6,paddingBlock:4}}>
+        <label style={{width:52}}>Period{numberField('RSI period',rsi.length,2,100,1,length=>editRsi({length:Math.round(length)}))}</label>
+        <label style={{width:59}}>Thickness{numberField('RSI thickness',rsi.width,.5,5,.1,width=>editRsi({width}))}</label>
+        <label>Line<div>{colorField('RSI line color',rsi.color,color=>editRsi({color}))}</div></label>
+        <label>Fill<div>{colorField('RSI range fill color',rsi.fillColor,fillColor=>editRsi({fillColor}))}</div></label>
+        <label style={{width:105}}>Layer<select style={maField} value={rsi.front?'front':'back'} onChange={event=>editRsi({front:event.target.value==='front'})}>
+          <option value="front">Bring to front</option><option value="back">Send to back</option>
+        </select></label>
+      </div>
+      <div style={{display:'flex',alignItems:'end',flexWrap:'wrap',gap:6,paddingBlock:4}}>
+        {rsi.levels.map((level,i)=><div key={i}>
+          <div>{['Lower','Middle','Upper'][i]}</div>
+          <div style={{display:'flex',gap:3,width:85}}>
+            {numberField(['Lower','Middle','Upper'][i]+' RSI level',level,
+              i===0?0:rsi.levels[i-1]+1,i===2?100:rsi.levels[i+1]-1,1,
+              next=>editRsi({levels:rsi.levels.map((previous,index)=>index===i?next:previous)}))}
+            {colorField(['Lower','Middle','Upper'][i]+' RSI level color',rsi.levelColors[i],
+              next=>editRsi({levelColors:rsi.levelColors.map((previous,index)=>index===i?next:previous)}))}
+          </div>
+        </div>)}
+      </div>
+      <div style={{display:'flex',alignItems:'end',flexWrap:'wrap',gap:6,paddingBlock:4}}>
+        <label style={{width:92}}>Scale<select style={maField} value={rsi.scale} onChange={event=>editRsi({scale:event.target.value})}>
+          <option value="auto">Auto</option><option value="fixed">Fixed range</option>
+        </select></label>
+        {rsi.scale==='fixed'&&<>
+          <label style={{width:52}}>Min{numberField('RSI scale minimum',rsi.min,0,rsi.max-1,1,min=>editRsi({min}))}</label>
+          <label style={{width:52}}>Max{numberField('RSI scale maximum',rsi.max,rsi.min+1,100,1,max=>editRsi({max}))}</label>
+        </>}
+      </div>
     </div>}
     <div ref={plot} style={{position:'relative',height:live?undefined:350,flex:live?1:undefined,minHeight:100,overflow:'hidden'}}>
     <svg width="100%" height="100%" style={{touchAction:'none',display:'block'}} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
@@ -436,8 +561,9 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         </g>
       })}
       <svg width={right} height={bottom+1} overflow="hidden">
-      {enabled.map(d=><polyline key={d.key} fill="none" stroke={d.color} strokeWidth={d.type==='EMA' && boldEmaPeriods[actual]?.includes(d.period) ? 2.6 : 1.5} points={visible.map((b,i)=>Number.isFinite(b[d.key])?x(i)+','+y(b[d.key]):'').join(' ')}/>)}
+      {drawAverages(false)}
       {visible.map((b,i)=>{const col=b.close>=b.open?'#22cf92':'#fc576c';return <g key={b.time} stroke={col}><line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)}/><rect fill={col} x={x(i)-step*.28} width={step*.56} y={Math.min(y(b.open),y(b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/></g>})}
+      {drawAverages(true)}
       {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={clamp(x(m.index),24,right-24)} y={clamp(m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14,12,bottom-4)} textAnchor="middle" fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}>{m.sell?'▼':'▲'}{m.label}</text>)}
       </svg>
       {showPriceBadge && <g>
@@ -445,10 +571,24 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         <rect x={right+1} y={lastPriceY-8} width={w-right-1} height={16} rx={3} fill="#116c51"/>
         <text {...axisLabel} x={axisLabelX} y={lastPriceY+3} fill="white">{label(lastPrice)}</text>
       </g>}
-      <line x1={8} x2={w} y1={bottom+6} y2={bottom+6} stroke="#354050"/>
-      <text x={10} y={bottom+17} fill="#bc9aff" fontSize="9">RSI 14</text>
-      {[40,50,60].filter(level=>level>=rsiLow&&level<=rsiHigh).map(level=><g key={level}><line x1={8} x2={right} y1={rsiY(level)} y2={rsiY(level)} stroke={level===50?'#586779':'#394554'} strokeDasharray="4 4"/><text {...axisLabel} x={axisLabelX} y={rsiY(level)+3} fill="#abb7c7">{level}</text></g>)}
-      <svg y={bottom+6} width={right} height={h-bottom-23} viewBox={`0 ${bottom+6} ${right} ${h-bottom-23}`} overflow="hidden"><polyline fill="none" stroke="#b388ff" strokeWidth="1.5" points={visible.map((b,i)=>Number.isFinite(b.rsi14)?x(i)+','+rsiY(b.rsi14):'').join(' ')}/></svg>
+      {rsi.visible && <>
+        <line x1={8} x2={w} y1={bottom+6} y2={bottom+6} stroke="#354050"/>
+        <svg y={bottom+6} width={right} height={h-bottom-23} viewBox={`0 ${bottom+6} ${right} ${h-bottom-23}`} overflow="hidden">
+          {rsi.fill && <rect x={8} y={rsiY(rsi.levels[2])} width={right-8}
+            height={rsiY(rsi.levels[0])-rsiY(rsi.levels[2])} fill={rsi.fillColor} opacity=".12"/>}
+          {rsi.front&&rsiGuideLines}
+          <polyline fill="none" stroke={rsi.color} strokeWidth={rsi.width} strokeLinejoin="round" strokeLinecap="round"
+            points={visibleRsi.map((value,i)=>Number.isFinite(value)?x(i)+','+rsiY(value):'').join(' ')}/>
+          {!rsi.front&&rsiGuideLines}
+        </svg>
+        <text x={10} y={bottom+17} fill={rsi.color} fontSize="9">RSI {rsi.length}</text>
+        {rsiGuides.map(({level,color})=>(!rsiValueVisible || Math.abs(rsiY(level)-rsiY(rsiLast))>=13) &&
+          <text key={level} {...axisLabel} x={axisLabelX} y={rsiY(level)+3} fill={color}>{level}</text>)}
+        {rsiValueVisible && <g>
+          <rect x={right+1} y={rsiY(rsiLast)-7} width={w-right-1} height={14} rx={3} fill="#202b39"/>
+          <text {...axisLabel} x={axisLabelX} y={rsiY(rsiLast)+3} fill={rsi.color}>{rsiLast.toFixed(2)}</text>
+        </g>}
+      </>}
       {timeIndexes.filter(i=>visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-24)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{actual==='1w' ? new Date(visible[i].time).toLocaleDateString([],{month:'short',day:'numeric',timeZone:'UTC'}) : new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
     </svg>
     {anchor!==null && <button type="button" className="btn-small" title="Latest candle" aria-label="Latest candle" style={{position:'absolute',bottom:1,right:3,width:40,height:24,fontSize:18,lineHeight:1,padding:0}} onClick={()=>{setAnchor(null);setBounds(null);setInfo('')}}>»</button>}
@@ -466,7 +606,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         }}/>
       <ChartPicker label="Timeframes" options={Object.keys(intervals)} value={tf}
         onChange={next=>{if(next!==tf){reset();setTf(next)}}}/>
-      <div style={{...row,justifyContent:'flex-end',gap:3}}>{['%','log'].map(m=>button(m,()=>{setMode(mode===m?'price':m);setBounds(null)},mode===m))}{button('Auto',()=>{setBounds(null);setRsiBounds(null)},!bounds&&!rsiBounds)}</div>
+      <div style={{...row,justifyContent:'flex-end',gap:3}}>{['%','log'].map(m=>button(m,()=>{setMode(mode===m?'price':m);setBounds(null)},mode===m))}{button('Auto',()=>{setBounds(null);editRsi({scale:'auto'})},!bounds&&!rsiBounds&&(!rsi.visible||rsi.scale==='auto'))}</div>
     </div>
     {live&&<small style={{fontSize:10,color:'#aebdca'}}>Bybit · Last trade</small>}
   </section>
