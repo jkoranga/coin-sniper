@@ -411,7 +411,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         </g>
       })}
       <svg width={right} height={bottom+1} overflow="hidden">
-      {enabled.map(d=><polyline key={d.key} fill="none" stroke={d.color} strokeWidth={actual==='15m' && d.type==='EMA' && d.period===80 ? 2.6 : 1.5} points={visible.map((b,i)=>Number.isFinite(b[d.key])?x(i)+','+y(b[d.key]):'').join(' ')}/>)}
+      {enabled.map(d=><polyline key={d.key} fill="none" stroke={d.color} strokeWidth={actual==='15m' && d.type==='EMA' && (d.period===80 || d.period===160) ? 2.6 : 1.5} points={visible.map((b,i)=>Number.isFinite(b[d.key])?x(i)+','+y(b[d.key]):'').join(' ')}/>)}
       {visible.map((b,i)=>{const col=b.close>=b.open?'#22cf92':'#fc576c';return <g key={b.time} stroke={col}><line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)}/><rect fill={col} x={x(i)-step*.28} width={step*.56} y={Math.min(y(b.open),y(b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/></g>})}
       {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={clamp(x(m.index),24,right-24)} y={clamp(m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14,12,bottom-4)} textAnchor="middle" fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}>{m.sell?'▼':'▲'}{m.label}</text>)}
       </svg>
