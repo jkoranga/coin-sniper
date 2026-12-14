@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { attachIndicators, fetchDeltaCandles } from '../utils/deltaScanner.js'
 import { fetchCandles, intervalToMs } from '../utils/scanner.js'
@@ -275,6 +275,9 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   if (!assetOptions.has(alert.symbol)) assetOptions.set(alert.symbol, alert)
   const waitingForSelection = data?.symbol !== alert.symbol || actual !== tf
   const [editing,setEditing]=useState(null)
+  const [indicatorsOpen,setIndicatorsOpen]=useState(false)
+  const indicatorListId=useId()
+  const rsiSettingsId=useId()
   const [indicatorSettings,setIndicatorSettings]=useState(readIndicatorSettings)
   const {showAverages,showValues:showAverageValues,rsi}=indicatorSettings
   useEffect(()=>{
@@ -357,7 +360,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   }
   const fractionAt=clientX=>clamp((clientX-plot.current.getBoundingClientRect().left-10)/(right-22),0,1)
   wheelAction.current=e=>{
-    if(!visible.length)return
+    if(!visible.length || e.target.closest?.('[data-chart-controls]'))return
     e.preventDefault()
     const fraction=fractionAt(e.clientX)
     const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?h:1)
@@ -462,14 +465,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const rsiValueVisible=rsi.showValue&&Number.isFinite(rsiLast)&&rsiLast>=rsiLow&&rsiLast<=rsiHigh
   const rsiGuideLines=rsiGuides.map(({level,color})=><line key={level} x1={8} x2={right}
     y1={rsiY(level)} y2={rsiY(level)} stroke={color} strokeDasharray={rsi.dashed?'4 4':undefined}/>)
-  const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
-    {live&&<div style={{...row,fontSize:13,fontWeight:700}}>{alert.symbol} · {actual}</div>}
-    <div style={{...row,position:'static',width:'100%',height:'auto',justifyContent:'space-between'}}>
-      <span style={{fontSize:12,color:'#aebdca'}}>{data && waitingForSelection ? `Showing ${data.symbol} · ${actual}` : `${tf} chart`}</span>
-      {allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}
-    </div>
-    <div style={{...row,justifyContent:'space-between'}} aria-label="Chart indicators">{button('MA ⚙',()=>setEditing(editing==='ma'?null:'ma'),editing==='ma')}{button('RSI ⚙',()=>setEditing(editing==='rsi'?null:'rsi'),editing==='rsi')}<div style={{...row,flex:1,minWidth:0,padding:0}}>{defs.map(d=><label key={d.key} style={{color:d.color,flexShrink:0,display:'inline-flex',alignItems:'center',gap:4,minHeight:34,padding:'0 6px'}}><input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}} onChange={()=>editAverage(d.key,{hidden:!isHidden(d)})}/> {d.label}{showAverageValues&&showAverages&&!isHidden(d)&&!waitingForSelection&&<span style={{fontVariantNumeric:'tabular-nums',opacity:.85}}>{price(visible.at(-1)?.[d.key])}</span>}</label>)}</div></div>
-    {editing==='ma'&&<div aria-label="Moving average settings" style={panelStyle}>
+  const averageSettingsPanel=<div aria-label="Moving average settings" style={{...panelStyle,maxHeight:Math.max(64,Math.min(220,bottom*.52))}}>
       <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
         {toggleSetting('Show EMA / SMA',showAverages,show=>setIndicatorSettings(previous=>({...previous,showAverages:show})))}
         {toggleSetting('Show MA values',showAverageValues,show=>setIndicatorSettings(previous=>({...previous,showValues:show})))}
@@ -506,10 +502,11 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
             width=>editAverage(d.key,{width}))}</div>
         </div>
       </div>)}
-    </div>}
-    {editing==='rsi'&&<div aria-label="RSI settings" style={panelStyle}>
+    </div>
+  const rsiSettingsPanel=<div id={rsiSettingsId} aria-label="RSI settings" style={{...panelStyle,maxHeight:Math.max(90,Math.min(280,bottom-14))}}>
       <div style={{...row,justifyContent:'space-between'}}>
-        <strong>RSI settings</strong>{button('Reset RSI',()=>editRsi(defaultRsiSettings))}
+        <strong>RSI settings</strong><div style={{display:'flex',gap:4}}>{button('Reset RSI',()=>editRsi(defaultRsiSettings))}
+          {button('Close',()=>setEditing(null))}</div>
       </div>
       <div style={{display:'flex',flexWrap:'wrap',columnGap:12}}>
         {toggleSetting('Show RSI',rsi.visible,visible=>editRsi({visible}))}
@@ -548,7 +545,17 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
           <label style={{width:52}}>Max{numberField('RSI scale maximum',rsi.max,rsi.min+1,100,1,max=>editRsi({max}))}</label>
         </>}
       </div>
-    </div>}
+    </div>
+  const chartControlStyle={
+    background:'#121c29',color:'#e1ebf5',border:'1px solid #354050',borderRadius:6,
+    minHeight:30,padding:'0 8px',font:'inherit',fontSize:12,cursor:'pointer'
+  }
+  const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
+    {live&&<div style={{...row,fontSize:13,fontWeight:700}}>{alert.symbol} · {actual}</div>}
+    <div style={{...row,position:'static',width:'100%',height:'auto',justifyContent:'space-between'}}>
+      <span style={{fontSize:12,color:'#aebdca'}}>{data && waitingForSelection ? `Showing ${data.symbol} · ${actual}` : `${tf} chart`}</span>
+      {allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}
+    </div>
     <div ref={plot} style={{position:'relative',height:live?undefined:350,flex:live?1:undefined,minHeight:100,overflow:'hidden'}}>
     <svg width="100%" height="100%" style={{touchAction:'none',display:'block'}} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
       <line x1={right} x2={right} y1={0} y2={h-17} stroke="#354050"/>
@@ -591,9 +598,51 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       </>}
       {timeIndexes.filter(i=>visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-24)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{actual==='1w' ? new Date(visible[i].time).toLocaleDateString([],{month:'short',day:'numeric',timeZone:'UTC'}) : new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
     </svg>
+    <div data-chart-controls style={{position:'absolute',top:6,left:8,width:indicatorsOpen?Math.max(65,Math.min(325,right-16)):undefined}}>
+      <button type="button" aria-label="Applied moving averages" aria-expanded={indicatorsOpen}
+        aria-controls={indicatorListId} style={{...chartControlStyle,display:'flex',alignItems:'center',gap:7}}
+        onClick={()=>{
+          setIndicatorsOpen(!indicatorsOpen)
+          setEditing(null)
+        }}>
+        <span aria-hidden="true">{indicatorsOpen?'▴':'▾'}</span><span>{defs.length}</span>
+      </button>
+      {indicatorsOpen&&<div id={indicatorListId} style={{background:'#101925ed',border:'1px solid #354050',
+        borderRadius:6,marginTop:4,width:'min(320px, 100%)',minWidth:'min(200px, 100%)'}}>
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,padding:'2px 6px'}}>
+          <span style={{fontSize:11,color:'#b5c3d3'}}>Moving averages</span>
+          {button('MA ⚙',()=>setEditing(editing==='ma'?null:'ma'),editing==='ma')}
+        </div>
+        {editing==='ma' ? averageSettingsPanel : <div style={{maxHeight:Math.max(46,Math.min(210,bottom*.48)),
+          overflowY:'auto',overscrollBehavior:'contain',padding:'0 6px 4px'}}>
+          {defs.length===0&&<span style={{fontSize:11,color:'#b5c3d3'}}>No moving averages</span>}
+          {defs.map(d=><label key={d.key} style={{display:'flex',alignItems:'center',gap:7,minHeight:29,
+            color:d.color,fontSize:12,fontVariantNumeric:'tabular-nums'}}>
+            <input type="checkbox" checked={!isHidden(d)} style={{accentColor:d.color,margin:0}}
+              onChange={()=>editAverage(d.key,{hidden:!isHidden(d)})}/>
+            {d.label}
+            {showAverageValues&&showAverages&&!isHidden(d)&&!waitingForSelection&&
+              <span style={{marginLeft:'auto'}}>{price(visible.at(-1)?.[d.key])}</span>}
+          </label>)}
+        </div>}
+      </div>}
+    </div>
+    <button type="button" aria-label="RSI settings" aria-expanded={editing==='rsi'} aria-controls={rsiSettingsId}
+      onClick={()=>{
+        setIndicatorsOpen(false)
+        setEditing(editing==='rsi'?null:'rsi')
+      }}
+      style={{...chartControlStyle,position:'absolute',top:rsi.visible?bottom+8:undefined,
+        bottom:rsi.visible?undefined:19,left:rsi.visible?57:8,minHeight:26}}>
+      {rsi.visible?'⚙':'RSI ⚙'}
+    </button>
+    {editing==='rsi'&&<div data-chart-controls style={{position:'absolute',bottom:h-bottom+2,left:8,
+      width:Math.max(65,Math.min(340,right-16)),border:'1px solid #354050',borderRadius:6}}>
+      {rsiSettingsPanel}
+    </div>}
     {anchor!==null && <button type="button" className="btn-small" title="Latest candle" aria-label="Latest candle" style={{position:'absolute',bottom:1,right:3,width:40,height:24,fontSize:18,lineHeight:1,padding:0}} onClick={()=>{setAnchor(null);setBounds(null);setInfo('')}}>»</button>}
     {(status||waitingForSelection)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+alert.symbol+' · '+tf+'…'}</>}</div>}
-    {info&&<button onClick={()=>setInfo('')} style={{position:'absolute',top:4,left:6,right:6,background:'#162331',color:'white',padding:6}}>{info}</button>}
+    {info&&<button onClick={()=>setInfo('')} style={{position:'absolute',top:6,left:65,right:6,background:'#162331',color:'white',padding:6}}>{info}</button>}
     </div>
     <div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(38px,52px) auto',
       alignItems:'center',gap:5,flexShrink:0,borderTop:'1px solid #354050'}}>
