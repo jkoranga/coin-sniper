@@ -6,6 +6,11 @@ import { fetchCandles, intervalToMs } from '../utils/scanner.js'
 const intervals = {'1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','4h':'240','1d':'D','1w':'W'}
 const row = {display:'flex',gap:6,overflowX:'auto',flexShrink:0,alignItems:'center',whiteSpace:'nowrap',padding:'4px 0'}
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v))
+const chartDate = new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',timeZone:'UTC'})
+const chartTime = new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'})
+const candleTimestamp = new Intl.DateTimeFormat('en-GB',{
+  year:'numeric',month:'short',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'
+})
 const price = n => Number.isFinite(n) ? Number(n.toPrecision(6)).toString() : '—'
 
 // Cache the previous closed bar's Wilder averages so an intrabar trade never
@@ -330,7 +335,10 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const defs=settings.map(d=>({...d,label:d.type+' '+d.period}))
   const isHidden=d=>d.hidden??d.optional
   const enabled=showAverages ? defs.filter(d=>!isHidden(d)) : []
-  const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-(w<345?48:52), bottom=h-22-(rsi.visible?clamp(h*.21,40,150):0)
+  const w=Math.max(120,size.w), h=Math.max(120,size.h), right=w-(w<345?48:52)
+  const timeScaleTop=h-32
+  const rsiPlotBottom=timeScaleTop-5
+  const bottom=rsiPlotBottom-(rsi.visible?clamp(h*.21,40,150):0)
   const step=(right-22)/Math.max(visible.length,1), x=i=>10+(i+.5)*step
   const transform=p=>mode==='log'?Math.log(Math.max(p,1e-15)):p
   const inverse=p=>mode==='log'?Math.exp(p):p
@@ -349,7 +357,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const [rsiBounds,setRsiBounds]=useState(null)
   const lastTap=useRef(null)
   const [rsiLow,rsiHigh]=rsiBounds??(rsi.scale==='fixed'?[rsi.min,rsi.max]:[Math.max(0,rsiMin-pad),Math.min(100,rsiMax+pad)])
-  const rsiY=value=>h-18-(value-rsiLow)/(rsiHigh-rsiLow)*(h-36-bottom)
+  const rsiY=value=>rsiPlotBottom-(value-rsiLow)/(rsiHigh-rsiLow)*(rsiPlotBottom-bottom-18)
   const rsiLast=visibleRsi.at(-1)
   function zoom(span, focusBar, fraction){
     if(!bars.length)return
@@ -403,7 +411,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     gesture.current={x:e.clientX,y:e.clientY,end,low,high,axis:px<right?null:rsi.visible && e.clientY-rect.top>bottom+6?'rsi':'price',rsiLow,rsiHigh,time:e.timeStamp,id:e.pointerId}
     e.currentTarget.setPointerCapture(e.pointerId)
     clearTimeout(timer.current)
-    if(px<right && visible[i])timer.current=setTimeout(()=>{const b=visible[i];setInfo([new Date(b.time).toLocaleString(),'O '+price(b.open),'H '+price(b.high),'L '+price(b.low),'C '+price(b.close),...enabled.map(d=>d.label+' '+price(b[d.key])),...(rsi.visible&&Number.isFinite(visibleRsi[i])?['RSI '+visibleRsi[i].toFixed(2)]:[])].join(' · '))},420)
+    if(px<right && visible[i])timer.current=setTimeout(()=>{const b=visible[i];setInfo([candleTimestamp.format(b.time)+' GMT','O '+price(b.open),'H '+price(b.high),'L '+price(b.low),'C '+price(b.close),...enabled.map(d=>d.label+' '+price(b[d.key])),...(rsi.visible&&Number.isFinite(visibleRsi[i])?['RSI '+visibleRsi[i].toFixed(2)]:[])].join(' · '))},420)
   }
   function move(e){
     if(!pointers.current.has(e.pointerId))return
@@ -437,7 +445,9 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const lastPrice = visible.at(-1)?.close
   const lastPriceY = y(lastPrice)
   const showPriceBadge = lastPriceY >= 10 && lastPriceY <= bottom
-  const timeIndexes = [...new Set((w<320?[0,visible.length-1]:[0,Math.floor((visible.length-1)/2),visible.length-1]))]
+  const timeTickCount=Math.min(visible.length,clamp(Math.floor(right/68),1,7))
+  const timeIndexes=Array.from({length:timeTickCount},(_,i)=>
+    timeTickCount===1?visible.length-1:Math.round(i*(visible.length-1)/(timeTickCount-1)))
   const axisLabel = { textAnchor: 'end', fontFamily: 'monospace', fontSize: 9 }
   const axisLabelX = w - 4
   const drawAverages = front => enabled.filter(d=>(d.front===true)===front).map(d=>
@@ -558,7 +568,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     </div>
     <div ref={plot} style={{position:'relative',height:live?undefined:350,flex:live?1:undefined,minHeight:100,overflow:'hidden'}}>
     <svg width="100%" height="100%" style={{touchAction:'none',display:'block'}} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
-      <line x1={right} x2={right} y1={0} y2={h-17} stroke="#354050"/>
+      <line x1={right} x2={right} y1={0} y2={h} stroke="#354050"/>
       {Array.from({length:6},(_,i)=>{
         const value=inverse(low+(high-low)*i/5), py=y(value)
         return <g key={i}>
@@ -580,7 +590,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       </g>}
       {rsi.visible && <>
         <line x1={8} x2={w} y1={bottom+6} y2={bottom+6} stroke="#354050"/>
-        <svg y={bottom+6} width={right} height={h-bottom-23} viewBox={`0 ${bottom+6} ${right} ${h-bottom-23}`} overflow="hidden">
+        <svg y={bottom+6} width={right} height={timeScaleTop-bottom-6} viewBox={`0 ${bottom+6} ${right} ${timeScaleTop-bottom-6}`} overflow="hidden">
           {rsi.fill && <rect x={8} y={rsiY(rsi.levels[2])} width={right-8}
             height={rsiY(rsi.levels[0])-rsiY(rsi.levels[2])} fill={rsi.fillColor} opacity=".12"/>}
           {rsi.front&&rsiGuideLines}
@@ -596,7 +606,17 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
           <text {...axisLabel} x={axisLabelX} y={rsiY(rsiLast)+3} fill={rsi.color}>{rsiLast.toFixed(2)}</text>
         </g>}
       </>}
-      {timeIndexes.filter(i=>visible[i]).map(i=><text key={i} x={clamp(x(i),24,right-24)} y={h-4} textAnchor="middle" fill="#adb9ca" fontSize="10">{actual==='1w' ? new Date(visible[i].time).toLocaleDateString([],{month:'short',day:'numeric',timeZone:'UTC'}) : new Date(visible[i].time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</text>)}
+      <line x1={8} x2={w} y1={timeScaleTop} y2={timeScaleTop} stroke="#354050"/>
+      {timeIndexes.map(i=>{
+        const tickX=clamp(x(i),27,right-27)
+        const time=visible[i].time
+        return <g key={i} fill="#adb9ca" fontSize="10" textAnchor="middle">
+          <line x1={tickX} x2={tickX} y1={timeScaleTop} y2={timeScaleTop+3} stroke="#354050"/>
+          <text x={tickX} y={timeScaleTop+14}>{chartDate.format(time)}</text>
+          <text x={tickX} y={timeScaleTop+27}>{chartTime.format(time)}</text>
+        </g>
+      })}
+      <text {...axisLabel} x={axisLabelX} y={timeScaleTop+20} fill="#aebdca">GMT+0</text>
     </svg>
     <div data-chart-controls style={{position:'absolute',top:6,left:8,width:indicatorsOpen?Math.max(65,Math.min(325,right-16)):undefined}}>
       <button type="button" aria-label="Applied moving averages" aria-expanded={indicatorsOpen}
@@ -633,14 +653,14 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         setEditing(editing==='rsi'?null:'rsi')
       }}
       style={{...chartControlStyle,position:'absolute',top:rsi.visible?bottom+8:undefined,
-        bottom:rsi.visible?undefined:19,left:rsi.visible?57:8,minHeight:26}}>
+        bottom:rsi.visible?undefined:36,left:rsi.visible?57:8,minHeight:26}}>
       {rsi.visible?'⚙':'RSI ⚙'}
     </button>
     {editing==='rsi'&&<div data-chart-controls style={{position:'absolute',bottom:h-bottom+2,left:8,
       width:Math.max(65,Math.min(340,right-16)),border:'1px solid #354050',borderRadius:6}}>
       {rsiSettingsPanel}
     </div>}
-    {anchor!==null && <button type="button" className="btn-small" title="Latest candle" aria-label="Latest candle" style={{position:'absolute',bottom:1,right:3,width:40,height:24,fontSize:18,lineHeight:1,padding:0}} onClick={()=>{setAnchor(null);setBounds(null);setInfo('')}}>»</button>}
+    {anchor!==null && <button type="button" className="btn-small" title="Latest candle" aria-label="Latest candle" style={{position:'absolute',bottom:35,right:w-right+4,width:40,height:24,fontSize:18,lineHeight:1,padding:0}} onClick={()=>{setAnchor(null);setBounds(null);setInfo('')}}>»</button>}
     {(status||waitingForSelection)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+alert.symbol+' · '+tf+'…'}</>}</div>}
     {info&&<button onClick={()=>setInfo('')} style={{position:'absolute',top:6,left:65,right:6,background:'#162331',color:'white',padding:6}}>{info}</button>}
     </div>
