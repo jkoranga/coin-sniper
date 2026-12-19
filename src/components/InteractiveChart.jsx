@@ -270,6 +270,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const [live,setLive]=useState(false), [retry,setRetry]=useState(0)
   const [anchor,setAnchor]=useState(null), [bounds,setBounds]=useState(null), [info,setInfo]=useState('')
   const [mode,setMode]=useState('price')
+  const [selection,setSelection]=useState(null)
   const plot=useRef(null), gesture=useRef(null), timer=useRef(null)
   const [size,setSize]=useState({w:360,h:380})
   const {data,status}=useChartData(alert,tf,live,retry)
@@ -332,6 +333,8 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const index=anchor===null?bars.length-1:bars.findIndex(b=>b.time>=anchor)
   const end=Math.min(bars.length,Math.max(count,index+1)), start=Math.max(0,end-count)
   const visible=bars.slice(start,end)
+  const selectedIndex=selection ? visible.findIndex(bar=>bar.time===selection.time) : -1
+  const selectedCandle=waitingForSelection ? null : visible[selectedIndex]
   const defs=settings.map(d=>({...d,label:d.type+' '+d.period}))
   const isHidden=d=>d.hidden??d.optional
   const enabled=showAverages ? defs.filter(d=>!isHidden(d)) : []
@@ -393,11 +396,16 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         lastTap.current=null
       } else lastTap.current={axis:g.axis,time:e.timeStamp,x:e.clientX,y:e.clientY}
     }
+    if (e.type==='pointerup' && g?.id===e.pointerId && !g.dragged &&
+        g.candleTime!=null && !g.held && Math.hypot(e.clientX-g.x,e.clientY-g.y)<6) {
+      setInfo('')
+      setSelection({time:g.candleTime,extended:false})
+    }
     pointers.current.delete(e.pointerId)
     pinch.current=null;gesture.current=null;clearTimeout(timer.current)
   }
   function down(e){
-    if(pointers.current.size>=2)return
+    if(e.button!==0 || pointers.current.size>=2)return
     pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY})
     e.currentTarget.setPointerCapture(e.pointerId)
     if(pointers.current.size===2){
@@ -408,10 +416,18 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     }
     const rect=plot.current.getBoundingClientRect(), px=e.clientX-rect.left
     const i=clamp(Math.floor((px-10)/step),0,visible.length-1)
-    gesture.current={x:e.clientX,y:e.clientY,end,low,high,axis:px<right?null:rsi.visible && e.clientY-rect.top>bottom+6?'rsi':'price',rsiLow,rsiHigh,time:e.timeStamp,id:e.pointerId}
+    const py=e.clientY-rect.top
+    const candleTime=px>=8 && px<right && py>=0 && py<=bottom && !waitingForSelection ? visible[i]?.time : undefined
+    gesture.current={candleTime,x:e.clientX,y:e.clientY,end,low,high,axis:px<right?null:rsi.visible && e.clientY-rect.top>bottom+6?'rsi':'price',rsiLow,rsiHigh,time:e.timeStamp,id:e.pointerId}
     e.currentTarget.setPointerCapture(e.pointerId)
     clearTimeout(timer.current)
-    if(px<right && visible[i])timer.current=setTimeout(()=>{const b=visible[i];setInfo([candleTimestamp.format(b.time)+' GMT','O '+price(b.open),'H '+price(b.high),'L '+price(b.low),'C '+price(b.close),...enabled.map(d=>d.label+' '+price(b[d.key])),...(rsi.visible&&Number.isFinite(visibleRsi[i])?['RSI '+visibleRsi[i].toFixed(2)]:[])].join(' · '))},420)
+    if(candleTime!=null)timer.current=setTimeout(()=>{
+      const active=gesture.current
+      if(active?.id!==e.pointerId || active.dragged)return
+      active.held=true
+      setInfo('')
+      setSelection({time:candleTime,extended:true})
+    },420)
   }
   function move(e){
     if(!pointers.current.has(e.pointerId))return
@@ -439,7 +455,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       if(Math.abs(dy)>8 && Math.abs(dy)>Math.abs(dx)){const delta=dy*range/(bottom-10);setBounds([g.low+delta,g.high+delta])}
     }
   }
-  function reset(){lastTap.current=null;setRsiBounds(null);setZoomCount(null);setAnchor(null);setBounds(null);setInfo('')}
+  function reset(){setSelection(null);lastTap.current=null;setRsiBounds(null);setZoomCount(null);setAnchor(null);setBounds(null);setInfo('')}
   const allowLive=/^[A-Z0-9]+USDT$/.test(alert.symbol)
   const button=(text,fn,on=false)=><button type="button" key={text} className="btn-small" aria-pressed={on} style={{flexShrink:0,minHeight:34,color:on?'var(--lime)':undefined}} onClick={fn}>{text}</button>
   const lastPrice = visible.at(-1)?.close
@@ -560,6 +576,9 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     background:'#121c29',color:'#e1ebf5',border:'1px solid #354050',borderRadius:6,
     minHeight:30,padding:'0 8px',font:'inherit',fontSize:12,cursor:'pointer'
   }
+  const candleChange=selectedCandle ? selectedCandle.close-selectedCandle.open : 0
+  const candleChangePct=selectedCandle?.open ? candleChange/selectedCandle.open*100 : null
+  const changeColor=candleChange<0?'#ff8292':candleChange>0?'#62e7ae':'#c7d3e0'
   const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
     {live&&<div style={{...row,fontSize:13,fontWeight:700}}>{alert.symbol} · {actual}</div>}
     <div style={{...row,position:'static',width:'100%',height:'auto',justifyContent:'space-between'}}>
@@ -581,7 +600,9 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       {drawAverages(false)}
       {visible.map((b,i)=>{const col=b.close>=b.open?'#22cf92':'#fc576c';return <g key={b.time} stroke={col}><line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)}/><rect fill={col} x={x(i)-step*.28} width={step*.56} y={Math.min(y(b.open),y(b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/></g>})}
       {drawAverages(true)}
-      {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={clamp(x(m.index),24,right-24)} y={clamp(m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14,12,bottom-4)} textAnchor="middle" fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}>{m.sell?'▼':'▲'}{m.label}</text>)}
+      {selectedCandle&&<line x1={x(selectedIndex)} x2={x(selectedIndex)} y1={0} y2={bottom}
+        stroke="#d6e4f7" strokeWidth={1} strokeDasharray="4 4" pointerEvents="none"/>}
+      {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={clamp(x(m.index),24,right-24)} y={clamp(m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14,12,bottom-4)} textAnchor="middle" fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>{setSelection(null);setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}}>{m.sell?'▼':'▲'}{m.label}</text>)}
       </svg>
       {showPriceBadge && <g>
         <line x1={x(visible.length-1)} x2={right} y1={lastPriceY} y2={lastPriceY} stroke="#48d89b" strokeDasharray="3 3"/>
@@ -606,6 +627,8 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
           <text {...axisLabel} x={axisLabelX} y={rsiY(rsiLast)+3} fill={rsi.color}>{rsiLast.toFixed(2)}</text>
         </g>}
       </>}
+      {selectedCandle&&rsi.visible&&<line x1={x(selectedIndex)} x2={x(selectedIndex)} y1={bottom+6} y2={timeScaleTop}
+        stroke="#d6e4f7" strokeWidth={1} strokeDasharray="4 4" pointerEvents="none"/>}
       <line x1={8} x2={w} y1={timeScaleTop} y2={timeScaleTop} stroke="#354050"/>
       {timeIndexes.map(i=>{
         const tickX=clamp(x(i),27,right-27)
@@ -662,6 +685,26 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     </div>}
     {anchor!==null && <button type="button" className="btn-small" title="Latest candle" aria-label="Latest candle" style={{position:'absolute',bottom:35,right:w-right+4,width:40,height:24,fontSize:18,lineHeight:1,padding:0}} onClick={()=>{setAnchor(null);setBounds(null);setInfo('')}}>»</button>}
     {(status||waitingForSelection)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+alert.symbol+' · '+tf+'…'}</>}</div>}
+    {selectedCandle&&!indicatorsOpen&&!editing&&<div data-chart-controls role="status" aria-label="Selected candle"
+      style={{position:'absolute',top:6,left:65,right:6,padding:'4px 7px',border:'1px solid #354050',
+        borderRadius:6,background:'#121c29f5',fontSize:11,fontVariantNumeric:'tabular-nums',color:'#e1ebf5'}}>
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:4}}>
+        <span>{candleTimestamp.format(selectedCandle.time)} GMT</span>
+        <button type="button" aria-label="Clear selected candle" style={{...chartControlStyle,minHeight:24,padding:'0 6px'}}
+          onClick={()=>setSelection(null)}>×</button>
+      </div>
+      <div style={{display:'flex',flexWrap:'wrap',columnGap:10,rowGap:2}}>
+        {Object.entries({H:selectedCandle.high,L:selectedCandle.low,O:selectedCandle.open,C:selectedCandle.close}).map(([name,value])=>
+          <span key={name} style={{whiteSpace:'nowrap'}}>{name} <strong>{price(value)}</strong></span>)}
+      </div>
+      <div style={{color:changeColor,marginTop:2}}>Change {candleChange>0?'+':''}{price(candleChange)}
+        {candleChangePct!==null&&' ('+(candleChangePct>0?'+':'')+candleChangePct.toFixed(2)+'%)'}
+      </div>
+      {selection.extended&&<div style={{display:'flex',flexWrap:'wrap',gap:5,marginTop:4}}>
+        {enabled.map(d=><span key={d.key} style={{color:d.color}}>{d.label} {price(selectedCandle[d.key])}</span>)}
+        {rsi.visible&&Number.isFinite(visibleRsi[selectedIndex])&&<span>RSI {visibleRsi[selectedIndex].toFixed(2)}</span>}
+      </div>}
+    </div>}
     {info&&<button onClick={()=>setInfo('')} style={{position:'absolute',top:6,left:65,right:6,background:'#162331',color:'white',padding:6}}>{info}</button>}
     </div>
     <div style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) minmax(38px,52px) auto',
