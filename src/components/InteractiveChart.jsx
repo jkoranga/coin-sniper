@@ -112,6 +112,18 @@ function readIndicatorSettings() {
   } catch { return {showAverages:true,showValues:true,rsi:defaultRsiSettings} }
 }
 
+function measureCandleRange(bars, selection) {
+  const first = bars.findIndex(bar=>bar.time===Math.min(selection.time,selection.endTime))
+  const last = bars.findIndex(bar=>bar.time===Math.max(selection.time,selection.endTime))
+  if (first<0 || last<0) return null
+  const candles = bars.slice(first,last+1)
+  const candle = {
+    time:bars[first].time, endTime:bars[last].time, open:bars[first].open, close:bars[last].close,
+    high:Math.max(...candles.map(bar=>bar.high)), low:Math.min(...candles.map(bar=>bar.low))
+  }
+  return {first,last,candle,count:candles.length}
+}
+
 function weeklyCandles(dailyBars) {
   const weeks = new Map()
   const weekSize = intervalToMs('1w')
@@ -271,6 +283,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const [anchor,setAnchor]=useState(null), [bounds,setBounds]=useState(null), [info,setInfo]=useState('')
   const [mode,setMode]=useState('price')
   const [selection,setSelection]=useState(null)
+  const [rangeMode,setRangeMode]=useState(false)
   const plot=useRef(null), gesture=useRef(null), timer=useRef(null)
   const [size,setSize]=useState({w:360,h:380})
   const {data,status}=useChartData(alert,tf,live,retry)
@@ -334,7 +347,9 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const end=Math.min(bars.length,Math.max(count,index+1)), start=Math.max(0,end-count)
   const visible=bars.slice(start,end)
   const selectedIndex=selection ? visible.findIndex(bar=>bar.time===selection.time) : -1
-  const selectedCandle=waitingForSelection ? null : visible[selectedIndex]
+  const measuredRange=selection?.endTime!=null && !waitingForSelection ? measureCandleRange(bars,selection) : null
+  const selectedCandle=waitingForSelection ? null : measuredRange?.candle ?? visible[selectedIndex]
+  const rangeInView=measuredRange && measuredRange.last>=start && measuredRange.first<end
   const defs=settings.map(d=>({...d,label:d.type+' '+d.period}))
   const isHidden=d=>d.hidden??d.optional
   const enabled=showAverages ? defs.filter(d=>!isHidden(d)) : []
@@ -386,6 +401,16 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     const [a,b]=[...pointers.current.values()]
     return {distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),fraction:fractionAt((a.x+b.x)/2)}
   }
+  function selectCandle(time, extended) {
+    setInfo('')
+    setSelection(previous=>{
+      if (rangeMode && previous && previous.endTime==null && previous.time!==time) {
+        return {time:previous.time,endTime:time,extended:false}
+      }
+      return {time,extended:extended&&!rangeMode}
+    })
+  }
+
   function up(e){
     const g=gesture.current
     if(e.type==='pointerup' && g?.id===e.pointerId && g.axis && !g.dragged && e.timeStamp-g.time<350){
@@ -398,8 +423,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     }
     if (e.type==='pointerup' && g?.id===e.pointerId && !g.dragged &&
         g.candleTime!=null && !g.held && Math.hypot(e.clientX-g.x,e.clientY-g.y)<6) {
-      setInfo('')
-      setSelection({time:g.candleTime,extended:false})
+      selectCandle(g.candleTime,false)
     }
     pointers.current.delete(e.pointerId)
     pinch.current=null;gesture.current=null;clearTimeout(timer.current)
@@ -425,8 +449,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       const active=gesture.current
       if(active?.id!==e.pointerId || active.dragged)return
       active.held=true
-      setInfo('')
-      setSelection({time:candleTime,extended:true})
+      selectCandle(candleTime,true)
     },420)
   }
   function move(e){
@@ -583,7 +606,10 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     {live&&<div style={{...row,fontSize:13,fontWeight:700}}>{alert.symbol} · {actual}</div>}
     <div style={{...row,position:'static',width:'100%',height:'auto',justifyContent:'space-between'}}>
       <span style={{fontSize:12,color:'#aebdca'}}>{data && waitingForSelection ? `Showing ${data.symbol} · ${actual}` : `${tf} chart`}</span>
-      {allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}
+      <div style={{display:'flex',gap:5}}>
+        {button('Range',()=>{setSelection(null);setInfo('');setRangeMode(!rangeMode)},rangeMode)}
+        {allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}
+      </div>
     </div>
     <div ref={plot} style={{position:'relative',height:live?undefined:350,flex:live?1:undefined,minHeight:100,overflow:'hidden'}}>
     <svg width="100%" height="100%" style={{touchAction:'none',display:'block'}} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}>
@@ -600,7 +626,15 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       {drawAverages(false)}
       {visible.map((b,i)=>{const col=b.close>=b.open?'#22cf92':'#fc576c';return <g key={b.time} stroke={col}><line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)}/><rect fill={col} x={x(i)-step*.28} width={step*.56} y={Math.min(y(b.open),y(b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/></g>})}
       {drawAverages(true)}
-      {selectedCandle&&<line x1={x(selectedIndex)} x2={x(selectedIndex)} y1={0} y2={bottom}
+      {rangeInView&&<g pointerEvents="none">
+        <rect x={Math.max(0,x(measuredRange.first-start))} y={0}
+          width={Math.min(right,x(measuredRange.last-start))-Math.max(0,x(measuredRange.first-start))}
+          height={bottom} fill={changeColor} opacity=".08"/>
+        {[measuredRange.first,measuredRange.last].filter(index=>index>=start&&index<end).map(index=>
+          <line key={index} x1={x(index-start)} x2={x(index-start)} y1={0} y2={bottom}
+            stroke={changeColor} strokeDasharray="4 4"/>)}
+      </g>}
+      {!measuredRange&&selectedCandle&&<line x1={x(selectedIndex)} x2={x(selectedIndex)} y1={0} y2={bottom}
         stroke="#d6e4f7" strokeWidth={1} strokeDasharray="4 4" pointerEvents="none"/>}
       {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={clamp(x(m.index),24,right-24)} y={clamp(m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14,12,bottom-4)} textAnchor="middle" fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>{setSelection(null);setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}}>{m.sell?'▼':'▲'}{m.label}</text>)}
       </svg>
@@ -627,7 +661,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
           <text {...axisLabel} x={axisLabelX} y={rsiY(rsiLast)+3} fill={rsi.color}>{rsiLast.toFixed(2)}</text>
         </g>}
       </>}
-      {selectedCandle&&rsi.visible&&<line x1={x(selectedIndex)} x2={x(selectedIndex)} y1={bottom+6} y2={timeScaleTop}
+      {!measuredRange&&selectedCandle&&rsi.visible&&<line x1={x(selectedIndex)} x2={x(selectedIndex)} y1={bottom+6} y2={timeScaleTop}
         stroke="#d6e4f7" strokeWidth={1} strokeDasharray="4 4" pointerEvents="none"/>}
       <line x1={8} x2={w} y1={timeScaleTop} y2={timeScaleTop} stroke="#354050"/>
       {timeIndexes.map(i=>{
@@ -685,21 +719,29 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     </div>}
     {anchor!==null && <button type="button" className="btn-small" title="Latest candle" aria-label="Latest candle" style={{position:'absolute',bottom:35,right:w-right+4,width:40,height:24,fontSize:18,lineHeight:1,padding:0}} onClick={()=>{setAnchor(null);setBounds(null);setInfo('')}}>»</button>}
     {(status||waitingForSelection)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+alert.symbol+' · '+tf+'…'}</>}</div>}
-    {selectedCandle&&!indicatorsOpen&&!editing&&<div data-chart-controls role="status" aria-label="Selected candle"
-      style={{position:'absolute',top:6,left:65,right:6,padding:'4px 7px',border:'1px solid #354050',
-        borderRadius:6,background:'#121c29f5',fontSize:11,fontVariantNumeric:'tabular-nums',color:'#e1ebf5'}}>
+    {rangeMode&&!selection&&!indicatorsOpen&&!editing&&<span role="status"
+      style={{position:'absolute',top:10,left:68,color:'#c7d3e0',fontSize:11,pointerEvents:'none',
+        textShadow:'0 1px 3px #050a10'}}>Tap the first candle</span>}
+    {selectedCandle&&!indicatorsOpen&&!editing&&<div data-chart-controls role="status" aria-label={measuredRange?"Selected candle range":"Selected candle"}
+      style={{position:'absolute',top:6,left:65,right:6,padding:'4px 7px',
+        background:'transparent',pointerEvents:'none',textShadow:'0 1px 3px #050a10, 0 0 4px #050a10',
+        fontSize:11,fontVariantNumeric:'tabular-nums',color:'#e1ebf5'}}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:4}}>
-        <span>{candleTimestamp.format(selectedCandle.time)} GMT</span>
-        <button type="button" aria-label="Clear selected candle" style={{...chartControlStyle,minHeight:24,padding:'0 6px'}}
+        <span>{measuredRange
+          ? measuredRange.count+' candles · '+chartDate.format(selectedCandle.time)+' '+chartTime.format(selectedCandle.time)
+            +' → '+chartDate.format(selectedCandle.endTime)+' '+chartTime.format(selectedCandle.endTime)+' GMT'
+          : candleTimestamp.format(selectedCandle.time)+' GMT'}</span>
+        <button type="button" aria-label="Clear selected candle" style={{...chartControlStyle,minHeight:24,padding:'0 6px',background:'transparent',pointerEvents:'auto'}}
           onClick={()=>setSelection(null)}>×</button>
       </div>
       <div style={{display:'flex',flexWrap:'wrap',columnGap:10,rowGap:2}}>
         {Object.entries({H:selectedCandle.high,L:selectedCandle.low,O:selectedCandle.open,C:selectedCandle.close}).map(([name,value])=>
           <span key={name} style={{whiteSpace:'nowrap'}}>{name} <strong>{price(value)}</strong></span>)}
       </div>
-      <div style={{color:changeColor,marginTop:2}}>Change {candleChange>0?'+':''}{price(candleChange)}
+      <div style={{color:changeColor,marginTop:2}}>{measuredRange?'Range change':'Change'} {candleChange>0?'+':''}{price(candleChange)}
         {candleChangePct!==null&&' ('+(candleChangePct>0?'+':'')+candleChangePct.toFixed(2)+'%)'}
       </div>
+      {rangeMode&&!measuredRange&&<div style={{marginTop:2}}>Tap another candle to measure</div>}
       {selection.extended&&<div style={{display:'flex',flexWrap:'wrap',gap:5,marginTop:4}}>
         {enabled.map(d=><span key={d.key} style={{color:d.color}}>{d.label} {price(selectedCandle[d.key])}</span>)}
         {rsi.visible&&Number.isFinite(visibleRsi[selectedIndex])&&<span>RSI {visibleRsi[selectedIndex].toFixed(2)}</span>}
