@@ -8,9 +8,7 @@ const row = {display:'flex',gap:6,overflowX:'auto',flexShrink:0,alignItems:'cent
 const clamp = (v,min,max) => Math.max(min,Math.min(max,v))
 const chartDate = new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',timeZone:'UTC'})
 const chartTime = new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'})
-const candleTimestamp = new Intl.DateTimeFormat('en-GB',{
-  year:'numeric',month:'short',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'
-})
+const rangeDaysFormat = new Intl.NumberFormat('en-GB',{maximumFractionDigits:4})
 const price = n => Number.isFinite(n) ? Number(n.toPrecision(6)).toString() : '—'
 
 // Cache the previous closed bar's Wilder averages so an intrabar trade never
@@ -599,6 +597,9 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     background:'#121c29',color:'#e1ebf5',border:'1px solid #354050',borderRadius:6,
     minHeight:30,padding:'0 8px',font:'inherit',fontSize:12,cursor:'pointer'
   }
+  const rangeDays=measuredRange
+    ? (measuredRange.candle.endTime-measuredRange.candle.time+intervalToMs(actual))/intervalToMs('1d')
+    : 0
   const candleChange=selectedCandle ? selectedCandle.close-selectedCandle.open : 0
   const candleChangePct=selectedCandle?.open ? candleChange/selectedCandle.open*100 : null
   const changeColor=candleChange<0?'#ff8292':candleChange>0?'#62e7ae':'#c7d3e0'
@@ -727,21 +728,18 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         background:'transparent',pointerEvents:'none',textShadow:'0 1px 3px #050a10, 0 0 4px #050a10',
         fontSize:11,fontVariantNumeric:'tabular-nums',color:'#e1ebf5'}}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:4}}>
-        <span>{measuredRange
-          ? measuredRange.count+' candles · '+chartDate.format(selectedCandle.time)+' '+chartTime.format(selectedCandle.time)
-            +' → '+chartDate.format(selectedCandle.endTime)+' '+chartTime.format(selectedCandle.endTime)+' GMT'
-          : candleTimestamp.format(selectedCandle.time)+' GMT'}</span>
+        {measuredRange ? <span>{measuredRange.count} candles · {rangeDaysFormat.format(rangeDays)} {rangeDays===1?'day':'days'}</span> :
+          rangeMode ? <span>Tap another candle to measure</span> :
+          <div style={{display:'flex',flexWrap:'wrap',columnGap:10,rowGap:2}}>
+            {Object.entries({O:selectedCandle.open,H:selectedCandle.high,L:selectedCandle.low,C:selectedCandle.close}).map(([name,value])=>
+              <span key={name} style={{whiteSpace:'nowrap'}}>{name} <strong>{price(value)}</strong></span>)}
+          </div>}
         <button type="button" aria-label="Clear selected candle" style={{...chartControlStyle,minHeight:24,padding:'0 6px',background:'transparent',pointerEvents:'auto'}}
           onClick={()=>setSelection(null)}>×</button>
       </div>
-      <div style={{display:'flex',flexWrap:'wrap',columnGap:10,rowGap:2}}>
-        {Object.entries({H:selectedCandle.high,L:selectedCandle.low,O:selectedCandle.open,C:selectedCandle.close}).map(([name,value])=>
-          <span key={name} style={{whiteSpace:'nowrap'}}>{name} <strong>{price(value)}</strong></span>)}
-      </div>
-      <div style={{color:changeColor,marginTop:2}}>{measuredRange?'Range change':'Change'} {candleChange>0?'+':''}{price(candleChange)}
+      {(!rangeMode||measuredRange)&&<div style={{color:changeColor,marginTop:2}}>{measuredRange?'Range change':'Change'} {candleChange>0?'+':''}{price(candleChange)}
         {candleChangePct!==null&&' ('+(candleChangePct>0?'+':'')+candleChangePct.toFixed(2)+'%)'}
-      </div>
-      {rangeMode&&!measuredRange&&<div style={{marginTop:2}}>Tap another candle to measure</div>}
+      </div>}
       {selection.extended&&rsi.visible&&Number.isFinite(visibleRsi[selectedIndex])&&
         <div style={{marginTop:4}}>RSI {visibleRsi[selectedIndex].toFixed(2)}</div>}
     </div>}
