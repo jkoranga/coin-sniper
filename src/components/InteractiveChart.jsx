@@ -282,6 +282,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const [mode,setMode]=useState('price')
   const [selection,setSelection]=useState(null)
   const [rangeMode,setRangeMode]=useState(false)
+  const rangeDrag=useRef(null)
   const plot=useRef(null), gesture=useRef(null), timer=useRef(null)
   const [size,setSize]=useState({w:360,h:380})
   const {data,status}=useChartData(alert,tf,live,retry)
@@ -399,6 +400,41 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     const [a,b]=[...pointers.current.values()]
     return {distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),fraction:fractionAt((a.x+b.x)/2)}
   }
+  function resizeRange(edge, index) {
+    if (!measuredRange) return
+    const {first,last}=measuredRange
+    const next=edge==='start' ? clamp(index,0,last-1) : clamp(index,first+1,bars.length-1)
+    if (next===(edge==='start'?first:last)) return
+    setSelection({
+      time:bars[edge==='start'?next:first].time,
+      endTime:bars[edge==='end'?next:last].time,
+      extended:false
+    })
+  }
+
+  function startRangeDrag(event, edge, centerX) {
+    if (event.button!==0 || rangeDrag.current) return
+    event.stopPropagation()
+    const left=plot.current.getBoundingClientRect().left
+    rangeDrag.current={edge,id:event.pointerId,offset:event.clientX-left-centerX}
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function moveRangeDrag(event) {
+    const drag=rangeDrag.current
+    if (drag?.id!==event.pointerId) return
+    event.stopPropagation()
+    const left=plot.current.getBoundingClientRect().left
+    const index=Math.floor((event.clientX-left-drag.offset-10)/step)
+    resizeRange(drag.edge,start+clamp(index,0,visible.length-1))
+  }
+
+  function stopRangeDrag(event) {
+    if (rangeDrag.current?.id!==event.pointerId) return
+    event.stopPropagation()
+    rangeDrag.current=null
+  }
+
   function selectCandle(time, extended) {
     setInfo('')
     setSelection(previous=>{
@@ -476,7 +512,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       if(Math.abs(dy)>8 && Math.abs(dy)>Math.abs(dx)){const delta=dy*range/(bottom-10);setBounds([g.low+delta,g.high+delta])}
     }
   }
-  function reset(){setSelection(null);lastTap.current=null;setRsiBounds(null);setZoomCount(null);setAnchor(null);setBounds(null);setInfo('')}
+  function reset(){rangeDrag.current=null;setSelection(null);lastTap.current=null;setRsiBounds(null);setZoomCount(null);setAnchor(null);setBounds(null);setInfo('')}
   const allowLive=/^[A-Z0-9]+USDT$/.test(alert.symbol)
   const button=(text,fn,on=false)=><button type="button" key={text} className="btn-small" aria-pressed={on} style={{flexShrink:0,minHeight:34,color:on?'var(--lime)':undefined}} onClick={fn}>{text}</button>
   const lastPrice = visible.at(-1)?.close
@@ -664,6 +700,32 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       </>}
       {!measuredRange&&selectedCandle&&rsi.visible&&<line x1={x(selectedIndex)} x2={x(selectedIndex)} y1={bottom+6} y2={timeScaleTop}
         stroke="#d6e4f7" strokeWidth={1} strokeDasharray="4 4" pointerEvents="none"/>}
+      {rangeInView&&['start','end'].map(edge=>{
+        const index=edge==='start'?measuredRange.first:measuredRange.last
+        if (index<start || index>=end) return null
+        const centerX=x(index-start)
+        const closeHandles=(measuredRange.last-measuredRange.first)*step<30
+        const centerY=bottom/2+(closeHandles?(edge==='start'?-17:17):0)
+        const label=edge==='start'?'Range start':'Range end'
+        return <g key={edge} role="slider" tabIndex={0} aria-label={label} aria-orientation="horizontal"
+          aria-valuemin={edge==='start'?1:measuredRange.first+2}
+          aria-valuemax={edge==='start'?measuredRange.last:bars.length}
+          aria-valuenow={index+1} style={{cursor:'ew-resize',touchAction:'none'}}
+          onPointerDown={event=>startRangeDrag(event,edge,centerX)}
+          onPointerMove={moveRangeDrag} onPointerUp={stopRangeDrag}
+          onPointerCancel={stopRangeDrag} onLostPointerCapture={stopRangeDrag}
+          onKeyDown={event=>{
+            if (event.key!=='ArrowLeft' && event.key!=='ArrowRight') return
+            event.preventDefault()
+            event.stopPropagation()
+            resizeRange(edge,clamp(index+(event.key==='ArrowLeft'?-1:1),start,end-1))
+          }}>
+          <circle cx={centerX} cy={centerY} r={16} fill="transparent"/>
+          <circle cx={centerX} cy={centerY} r={7} fill="#14202e" stroke={changeColor} strokeWidth={1.5}/>
+          <path d={`M${centerX-2},${centerY-3}v6 M${centerX+2},${centerY-3}v6`}
+            stroke={changeColor} strokeWidth={1.2} strokeLinecap="round"/>
+        </g>
+      })}
       <line x1={8} x2={w} y1={timeScaleTop} y2={timeScaleTop} stroke="#354050"/>
       {timeIndexes.map(i=>{
         const tickX=clamp(x(i),27,right-27)
