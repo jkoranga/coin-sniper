@@ -281,7 +281,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const [anchor,setAnchor]=useState(null), [bounds,setBounds]=useState(null), [info,setInfo]=useState('')
   const [mode,setMode]=useState('price')
   const [selection,setSelection]=useState(null)
-  const [rangeMode,setRangeMode]=useState(false)
+  const [rangeMode,setRangeMode]=useState(null)
   const rangeDrag=useRef(null)
   const plot=useRef(null), gesture=useRef(null), timer=useRef(null)
   const [size,setSize]=useState({w:360,h:380})
@@ -303,6 +303,11 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   },[indicatorSettings])
   function editRsi(patch) {
     setRsiBounds(null)
+    if(patch.visible===false&&rangeMode==='rsi'){
+      setRangeMode(null)
+      setSelection(null)
+      rangeDrag.current=null
+    }
     setIndicatorSettings(previous=>({...previous,rsi:{...previous.rsi,...patch}}))
   }
   const [editedPresets,setEditedPresets]=useState(()=>{
@@ -348,7 +353,8 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
   const selectedIndex=selection ? visible.findIndex(bar=>bar.time===selection.time) : -1
   const measuredRange=selection?.endTime!=null && !waitingForSelection ? measureCandleRange(bars,selection) : null
   const selectedCandle=waitingForSelection ? null : measuredRange?.candle ?? visible[selectedIndex]
-  const rangeInView=measuredRange && measuredRange.last>=start && measuredRange.first<end
+  const rangeInRsi=rangeMode==='rsi'
+  const rangeInView=measuredRange && (!rangeInRsi||rsi.visible) && measuredRange.last>=start && measuredRange.first<end
   const defs=settings.map(d=>({...d,label:d.type+' '+d.period}))
   const isHidden=d=>d.hidden??d.optional
   const enabled=showAverages ? defs.filter(d=>!isHidden(d)) : []
@@ -404,7 +410,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     if (!measuredRange) return
     const {first,last}=measuredRange
     const next=edge==='start' ? clamp(index,0,last-1) : clamp(index,first+1,bars.length-1)
-    if (next===(edge==='start'?first:last)) return
+    if (next===(edge==='start'?first:last) || (rangeInRsi&&!Number.isFinite(rsiSeries[next]))) return
     setSelection({
       time:bars[edge==='start'?next:first].time,
       endTime:bars[edge==='end'?next:last].time,
@@ -475,7 +481,10 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     const rect=plot.current.getBoundingClientRect(), px=e.clientX-rect.left
     const i=clamp(Math.floor((px-10)/step),0,visible.length-1)
     const py=e.clientY-rect.top
-    const candleTime=px>=8 && px<right && py>=0 && py<=bottom && !waitingForSelection ? visible[i]?.time : undefined
+    const inSelectionPane=rangeInRsi
+      ? rsi.visible && py>=bottom+6 && py<timeScaleTop && Number.isFinite(visibleRsi[i])
+      : py>=0 && py<=bottom
+    const candleTime=px>=8 && px<right && inSelectionPane && !waitingForSelection ? visible[i]?.time : undefined
     gesture.current={candleTime,x:e.clientX,y:e.clientY,end,low,high,axis:px<right?null:rsi.visible && e.clientY-rect.top>bottom+6?'rsi':'price',rsiLow,rsiHigh,time:e.timeStamp,id:e.pointerId}
     e.currentTarget.setPointerCapture(e.pointerId)
     clearTimeout(timer.current)
@@ -638,13 +647,25 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     : 0
   const candleChange=selectedCandle ? selectedCandle.close-selectedCandle.open : 0
   const candleChangePct=selectedCandle?.open ? candleChange/selectedCandle.open*100 : null
-  const changeColor=candleChange<0?'#ff8292':candleChange>0?'#62e7ae':'#c7d3e0'
+  const firstRsi=measuredRange ? rsiSeries[measuredRange.first] : visibleRsi[selectedIndex]
+  const lastRsi=measuredRange ? rsiSeries[measuredRange.last] : null
+  const rsiChange=Number.isFinite(firstRsi)&&Number.isFinite(lastRsi) ? lastRsi-firstRsi : null
+  const measuredChange=rangeInRsi ? rsiChange : candleChange
+  const changeColor=measuredChange<0?'#ff8292':measuredChange>0?'#62e7ae':'#c7d3e0'
+  const rangeTop=rangeInRsi?bottom+6:0
+  const rangeBottom=rangeInRsi?timeScaleTop:bottom
+
+  function toggleRange(pane) {
+    setSelection(null)
+    setInfo('')
+    setRangeMode(previous=>previous===pane?null:pane)
+  }
   const content=<section data-interactive-chart="" role={live?'dialog':undefined} aria-label="Signal chart" style={live?{position:'fixed',inset:0,zIndex:2147483646,background:'#090e16',color:'#eef3fa',padding:'max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left))',display:'flex',flexDirection:'column',overscrollBehavior:'contain'}:{minWidth:0}}>
     {live&&<div style={{...row,fontSize:13,fontWeight:700}}>{alert.symbol} · {actual}</div>}
     <div style={{...row,position:'static',width:'100%',height:'auto',justifyContent:'space-between'}}>
       <span style={{fontSize:12,color:'#aebdca'}}>{data && waitingForSelection ? `Showing ${data.symbol} · ${actual}` : `${tf} chart`}</span>
       <div style={{display:'flex',gap:5}}>
-        {button('Range',()=>{setSelection(null);setInfo('');setRangeMode(!rangeMode)},rangeMode)}
+        {button('Range',()=>toggleRange('price'),rangeMode==='price')}
         {allowLive&&button(live?'Close':'● Live',()=>{reset();setLive(!live)},live)}
       </div>
     </div>
@@ -663,7 +684,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       {drawAverages(false)}
       {visible.map((b,i)=>{const col=b.close>=b.open?'#22cf92':'#fc576c';return <g key={b.time} stroke={col}><line x1={x(i)} x2={x(i)} y1={y(b.high)} y2={y(b.low)}/><rect fill={col} x={x(i)-step*.28} width={step*.56} y={Math.min(y(b.open),y(b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/></g>})}
       {drawAverages(true)}
-      {rangeInView&&<g pointerEvents="none">
+      {rangeInView&&!rangeInRsi&&<g pointerEvents="none">
         <rect x={Math.max(0,x(measuredRange.first-start))} y={0}
           width={Math.min(right,x(measuredRange.last-start))-Math.max(0,x(measuredRange.first-start))}
           height={bottom} fill={changeColor} opacity=".08"/>
@@ -671,7 +692,7 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
           <line key={index} x1={x(index-start)} x2={x(index-start)} y1={0} y2={bottom}
             stroke={changeColor} strokeDasharray="4 4"/>)}
       </g>}
-      {!measuredRange&&selectedCandle&&<line x1={x(selectedIndex)} x2={x(selectedIndex)} y1={0} y2={bottom}
+      {!rangeInRsi&&!measuredRange&&selectedCandle&&<line x1={x(selectedIndex)} x2={x(selectedIndex)} y1={0} y2={bottom}
         stroke="#d6e4f7" strokeWidth={1} strokeDasharray="4 4" pointerEvents="none"/>}
       {signalMarkers(visible,actual,alert).map(m=><text key={m.index} x={clamp(x(m.index),24,right-24)} y={clamp(m.sell?y(visible[m.index].high)-5:y(visible[m.index].low)+14,12,bottom-4)} textAnchor="middle" fill={m.sell?'#ff6776':'#75ffb3'} fontSize="13" onPointerDown={e=>e.stopPropagation()} onClick={()=>{setSelection(null);setInfo([m.sell?'SELL':'BUY',alert.scannerName,alert.chartTrigger].filter(Boolean).join(' · '))}}>{m.sell?'▼':'▲'}{m.label}</text>)}
       </svg>
@@ -700,13 +721,23 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
       </>}
       {!measuredRange&&selectedCandle&&rsi.visible&&<line x1={x(selectedIndex)} x2={x(selectedIndex)} y1={bottom+6} y2={timeScaleTop}
         stroke="#d6e4f7" strokeWidth={1} strokeDasharray="4 4" pointerEvents="none"/>}
+      {rangeInRsi&&rsi.visible&&selectedCandle&&<g pointerEvents="none">
+        {rangeInView&&<rect x={Math.max(0,x(measuredRange.first-start))} y={rangeTop}
+          width={Math.min(right,x(measuredRange.last-start))-Math.max(0,x(measuredRange.first-start))}
+          height={rangeBottom-rangeTop} fill={changeColor} opacity=".09"/>}
+        {(measuredRange?[measuredRange.first,measuredRange.last]:[start+selectedIndex])
+          .filter(index=>index>=start&&index<end).map(index=>
+            <line key={index} x1={x(index-start)} x2={x(index-start)} y1={rangeTop} y2={rangeBottom}
+              stroke={changeColor} strokeDasharray="4 4"/>)}
+      </g>}
       {rangeInView&&['start','end'].map(edge=>{
         const index=edge==='start'?measuredRange.first:measuredRange.last
         if (index<start || index>=end) return null
         const centerX=x(index-start)
         const closeHandles=(measuredRange.last-measuredRange.first)*step<30
-        const centerY=bottom/2+(closeHandles?(edge==='start'?-17:17):0)
-        const label=edge==='start'?'Range start':'Range end'
+        const separation=rangeInRsi?10:17
+        const centerY=(rangeTop+rangeBottom)/2+(closeHandles?(edge==='start'?-separation:separation):0)
+        const label=(rangeInRsi?'RSI range ':'Range ')+edge
         return <g key={edge} role="slider" tabIndex={0} aria-label={label} aria-orientation="horizontal"
           aria-valuemin={edge==='start'?1:measuredRange.first+2}
           aria-valuemax={edge==='start'?measuredRange.last:bars.length}
@@ -776,6 +807,10 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         bottom:rsi.visible?undefined:36,left:rsi.visible?57:8,minHeight:26}}>
       {rsi.visible?'⚙':'RSI ⚙'}
     </button>
+    {rsi.visible&&<button type="button" aria-label="Measure RSI range" aria-pressed={rangeInRsi}
+      onClick={()=>toggleRange('rsi')}
+      style={{...chartControlStyle,position:'absolute',top:bottom+8,left:94,minHeight:26,
+        color:rangeInRsi?'#d6fa76':chartControlStyle.color}}>Range</button>}
     {editing==='rsi'&&<div data-chart-controls style={{position:'absolute',bottom:h-bottom+2,left:8,
       width:Math.max(65,Math.min(340,right-16)),border:'1px solid #354050',borderRadius:6}}>
       {rsiSettingsPanel}
@@ -784,14 +819,14 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
     {(status||waitingForSelection)&&<div role="status" style={{position:'absolute',inset:0,display:'grid',placeContent:'center',background:'#090e16ae'}}>{status==='Chart unavailable'?button('Retry',()=>setRetry(v=>v+1)):<><progress aria-label="Loading chart"/>{status==='Reconnecting'?'Reconnecting':'Loading '+alert.symbol+' · '+tf+'…'}</>}</div>}
     {rangeMode&&!selection&&!indicatorsOpen&&!editing&&<span role="status"
       style={{position:'absolute',top:10,left:68,color:'#c7d3e0',fontSize:11,pointerEvents:'none',
-        textShadow:'0 1px 3px #050a10'}}>Tap the first candle</span>}
+        textShadow:'0 1px 3px #050a10'}}>{rangeInRsi?'Tap the first RSI point':'Tap the first candle'}</span>}
     {selectedCandle&&!indicatorsOpen&&!editing&&<div data-chart-controls role="status" aria-label={measuredRange?"Selected candle range":"Selected candle"}
       style={{position:'absolute',top:6,left:65,right:6,padding:'4px 7px',
         background:'transparent',pointerEvents:'none',textShadow:'0 1px 3px #050a10, 0 0 4px #050a10',
         fontSize:11,fontVariantNumeric:'tabular-nums',color:'#e1ebf5'}}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:4}}>
         {measuredRange ? <span>{measuredRange.count} candles · {rangeDaysFormat.format(rangeDays)} {rangeDays===1?'day':'days'}</span> :
-          rangeMode ? <span>Tap another candle to measure</span> :
+          rangeMode ? <span>{rangeInRsi?'Tap the second RSI point':'Tap another candle to measure'}</span> :
           <div style={{display:'flex',flexWrap:'wrap',columnGap:10,rowGap:2}}>
             {Object.entries({O:selectedCandle.open,H:selectedCandle.high,L:selectedCandle.low,C:selectedCandle.close}).map(([name,value])=>
               <span key={name} style={{whiteSpace:'nowrap'}}>{name} <strong>{price(value)}</strong></span>)}
@@ -799,7 +834,10 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         <button type="button" aria-label="Clear selected candle" style={{...chartControlStyle,minHeight:24,padding:'0 6px',background:'transparent',pointerEvents:'auto'}}
           onClick={()=>setSelection(null)}>×</button>
       </div>
-      {(!rangeMode||measuredRange)&&<div style={{color:changeColor,marginTop:2}}>{measuredRange?'Range change':'Change'} {candleChange>0?'+':''}{price(candleChange)}
+      {rangeInRsi&&measuredRange&&<div style={{color:changeColor,marginTop:2}}>
+        {rsiChange===null?'RSI unavailable':`RSI ${firstRsi.toFixed(2)} → ${lastRsi.toFixed(2)} · ${rsiChange>0?'+':''}${rsiChange.toFixed(2)} pts`}
+      </div>}
+      {!rangeInRsi&&(!rangeMode||measuredRange)&&<div style={{color:changeColor,marginTop:2}}>{measuredRange?'Range change':'Change'} {candleChange>0?'+':''}{price(candleChange)}
         {candleChangePct!==null&&' ('+(candleChangePct>0?'+':'')+candleChangePct.toFixed(2)+'%)'}
       </div>}
       {selection.extended&&rsi.visible&&Number.isFinite(visibleRsi[selectedIndex])&&
