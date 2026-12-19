@@ -742,10 +742,8 @@ export default function InteractiveChart({alert, assets = [], onAssetChange, sig
         {candleChangePct!==null&&' ('+(candleChangePct>0?'+':'')+candleChangePct.toFixed(2)+'%)'}
       </div>
       {rangeMode&&!measuredRange&&<div style={{marginTop:2}}>Tap another candle to measure</div>}
-      {selection.extended&&<div style={{display:'flex',flexWrap:'wrap',gap:5,marginTop:4}}>
-        {enabled.map(d=><span key={d.key} style={{color:d.color}}>{d.label} {price(selectedCandle[d.key])}</span>)}
-        {rsi.visible&&Number.isFinite(visibleRsi[selectedIndex])&&<span>RSI {visibleRsi[selectedIndex].toFixed(2)}</span>}
-      </div>}
+      {selection.extended&&rsi.visible&&Number.isFinite(visibleRsi[selectedIndex])&&
+        <div style={{marginTop:4}}>RSI {visibleRsi[selectedIndex].toFixed(2)}</div>}
     </div>}
     {info&&<button onClick={()=>setInfo('')} style={{position:'absolute',top:6,left:65,right:6,background:'#162331',color:'white',padding:6}}>{info}</button>}
     </div>
