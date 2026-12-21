@@ -1,0 +1,14 @@
+{
+  "name": "coins-sniper-payment-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Optional Razorpay order creation and signature verification server for Coins Sniper Android",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "razorpay": "^2.9.4"
+  }
+}

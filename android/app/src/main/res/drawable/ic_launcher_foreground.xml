@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Rounded orange square outline -->
+    <path
+        android:pathData="M36,28 L72,28 Q80,28 80,36 L80,72 Q80,80 72,80 L36,80 Q28,80 28,72 L28,36 Q28,28 36,28 Z"
+        android:strokeColor="#F97316"
+        android:strokeWidth="3.5"
+        android:fillColor="#1F1006" />
+    <!-- Inner sniper reticle circle -->
+    <path
+        android:pathData="M54,37 A17,17 0 1,0 54,71 A17,17 0 1,0 54,37 Z"
+        android:strokeColor="#F97316"
+        android:strokeWidth="3"
+        android:fillColor="#00000000" />
+    <!-- Stylized A / peak chevron -->
+    <path
+        android:pathData="M45,62 L54,44 L63,62"
+        android:strokeColor="#FB923C"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M48.5,56 L59.5,56"
+        android:strokeColor="#FB923C"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round" />
+    <!-- Top-right signal plus spark -->
+    <path
+        android:pathData="M71,33 L71,41 M67,37 L75,37"
+        android:strokeColor="#84CC16"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round" />
+</vector>

@@ -1,0 +1,94 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "android/**"
+      - ".github/workflows/build-apk.yml"
+    tags:
+      - "apk-v*"
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish APK as latest GitHub Release"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: android
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure gradlew is executable
+        run: chmod +x gradlew
+
+      - name: Build Standalone Debug APK
+        env:
+          COINS_SNIPER_RAZORPAY_KEY_ID: ${{ secrets.COINS_SNIPER_RAZORPAY_KEY_ID }}
+          COINS_SNIPER_BACKEND_URL: ${{ secrets.COINS_SNIPER_BACKEND_URL }}
+        run: |
+          ARGS=("--no-daemon")
+          if [ -n "$COINS_SNIPER_RAZORPAY_KEY_ID" ]; then
+            ARGS+=("-PCOINS_SNIPER_RAZORPAY_KEY_ID=$COINS_SNIPER_RAZORPAY_KEY_ID")
+          fi
+          if [ -n "$COINS_SNIPER_BACKEND_URL" ]; then
+            ARGS+=("-PCOINS_SNIPER_BACKEND_URL=$COINS_SNIPER_BACKEND_URL")
+          fi
+          ./gradlew assembleDebug "${ARGS[@]}"
+          cp app/build/outputs/apk/debug/app-debug.apk CoinsSniper-standalone.apk
+          ls -lh CoinsSniper-standalone.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CoinsSniper-standalone-apk
+          path: android/CoinsSniper-standalone.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/apk-v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/apk-v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            TITLE="Coins Sniper Android (${TAG})"
+          else
+            TAG="android-latest"
+            TITLE="Coins Sniper Android (Latest Standalone APK)"
+          fi
+          NOTES="Standalone Android APK for Coins Sniper (https://coin-sniper.vercel.app/). Install CoinsSniper-standalone.apk directly on Android 7.0+ (API 24+)."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" CoinsSniper-standalone.apk --clobber
+          else
+            gh release create "$TAG" CoinsSniper-standalone.apk \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest
+          fi

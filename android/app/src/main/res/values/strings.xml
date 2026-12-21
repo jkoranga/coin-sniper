@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Coins Sniper</string>
+    <string name="tagline">REAL-TIME SCANNER</string>
+    <string name="paywall_eyebrow">COINSNIPER · PRO ACCESS</string>
+    <string name="paywall_title">Unlock Real-Time Signals</string>
+    <string name="paywall_subtitle">Monitor 848+ Delta market pairs, custom pattern setups, and continuous Auto/Loop scans right on your phone.</string>
+    <string name="plan_yearly">Yearly Pro</string>
+    <string name="plan_monthly">Monthly Pro</string>
+    <string name="cta_subscribe_format">Subscribe · ₹%1$d</string>
+    <string name="cta_trial_format">Start %1$d-Day Free Trial</string>
+    <string name="payment_methods_note">Secure checkout via Razorpay · UPI, GPay, PhonePe, Cards &amp; Netbanking</string>
+    <string name="demo_mode_banner">DEMO MODE · Add your Razorpay Key ID in gradle.properties for live payments</string>
+    <string name="offline_title">Connection Lost</string>
+    <string name="offline_subtitle">Unable to reach Coins Sniper scanner. Check your internet connection and try again.</string>
+    <string name="btn_retry">Retry</string>
+</resources>
