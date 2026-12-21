@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "android/**"
+      - "dist/**"
       - ".github/workflows/build-apk.yml"
     tags:
       - "apk-v*"
@@ -31,6 +32,24 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Sync latest web dist shell into APK assets
+        run: |
+          rm -rf app/src/main/assets/web
+          mkdir -p app/src/main/assets/web
+          cp -r ../dist/* app/src/main/assets/web/
+          python3 - <<'PY'
+          p = "app/src/main/assets/web/index.html"
+          s = open(p).read()
+          s = s.replace('rel="stylesheet" />', 'rel="stylesheet" media="print" onload="this.media=\'all\'" />')
+          for tag in [
+              '<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />',
+              '<meta http-equiv="Pragma" content="no-cache" />',
+              '<meta http-equiv="Expires" content="0" />',
+          ]:
+              s = s.replace(tag, '')
+          open(p, "w").write(s)
+          PY
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -87,7 +106,7 @@ jobs:
             TAG="android-latest"
             TITLE="Coins Sniper Android (Latest Standalone APK)"
           fi
-          NOTES="Standalone Android APK for Coins Sniper (https://coin-sniper.vercel.app/). Install CoinsSniper-standalone.apk directly on Android 7.0+ (API 24+)."
+          NOTES="Standalone Android APK v1.0.1 for Coins Sniper (https://coin-sniper.vercel.app/). Bundles the static UI shell locally for instant startup while keeping live market data & login connected. Install CoinsSniper-standalone.apk on Android 7.0+ (API 24+)."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-standalone.apk --clobber
           else
