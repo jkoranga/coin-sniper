@@ -1,6 +1,7 @@
 package com.coinsniper.app
 
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -14,7 +15,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -26,11 +30,18 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.coinsniper.app.databinding.ActivityMainBinding
 import java.io.IOException
 
@@ -43,6 +54,9 @@ class MainActivity : AppCompatActivity() {
     private var keepScreenOn = true
     private var lastBackPressMillis = 0L
     private var pageErrorOccurred = false
+    private var authDialog: Dialog? = null
+    private var authWebView: WebView? = null
+
     private val appHost: String by lazy {
         Uri.parse(AppConfig.webAppUrl).host?.lowercase().orEmpty()
     }
@@ -58,6 +72,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        applySystemBarInsets()
 
         subscriptionManager = SubscriptionManager(this)
         applyKeepScreenOn(true)
@@ -76,6 +92,14 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (authDialog?.isShowing == true) {
+                    if (authWebView?.canGoBack() == true) {
+                        authWebView?.goBack()
+                    } else {
+                        closeAuthDialog()
+                    }
+                    return
+                }
                 if (webViewInitialized && binding.webView.canGoBack()) {
                     binding.webView.goBack()
                     return
@@ -91,6 +115,38 @@ class MainActivity : AppCompatActivity() {
         })
 
         ensureAccessAndLoad()
+    }
+
+    /**
+     * Properly handles Android 15/16 edge-to-edge system bars so the bottom timeframe bar
+     * is never covered by 3-button or gesture navigation bars, and the top bar sits cleanly
+     * below the status bar / display cutout.
+     */
+    private fun applySystemBarInsets() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, binding.root)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
+
+        val topBarBaseHeight = (44 * resources.displayMetrics.density).toInt()
+        val topBarHPad = (12 * resources.displayMetrics.density).toInt()
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            // Extend topBar background behind status bar
+            binding.topBar.layoutParams = binding.topBar.layoutParams.apply {
+                height = topBarBaseHeight + insets.top
+            }
+            binding.topBar.setPadding(topBarHPad, insets.top, topBarHPad, 0)
+            // Push bottom & side edges clear of system navigation bar / keyboard
+            view.setPadding(insets.left, 0, insets.right, insets.bottom)
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(binding.root)
     }
 
     override fun onResume() {
@@ -111,6 +167,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(slowLoadRunnable)
+        closeAuthDialog()
         if (webViewInitialized) {
             binding.webView.destroy()
         }
@@ -152,8 +209,50 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildCleanUserAgent(defaultUa: String): String {
+        return defaultUa
+            .replace(Regex(";\\s*wv\\b"), "")
+            .replace(Regex("\\bVersion/\\d+(?:\\.\\d+)*\\s*"), "")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+    }
+
+    private fun isInAppHost(host: String): Boolean {
+        val h = host.lowercase()
+        return h == appHost ||
+            h.endsWith(".vercel.app") ||
+            h.endsWith(".firebaseapp.com") ||
+            h.endsWith(".web.app") ||
+            h.endsWith(".google.com") ||
+            h.endsWith(".google.co.in") ||
+            h.endsWith(".googleapis.com") ||
+            h.endsWith(".googleusercontent.com") ||
+            h.endsWith(".gstatic.com") ||
+            h.contains("accounts.google") ||
+            h.contains("firebase")
+    }
+
     @Suppress("DEPRECATION")
     @SuppressLint("SetJavaScriptEnabled")
+    private fun configureCommonSettings(settings: WebSettings) {
+        settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+            loadWithOverviewMode = true
+            useWideViewPort = true
+            builtInZoomControls = false
+            displayZoomControls = false
+            setSupportZoom(false)
+            setSupportMultipleWindows(true)
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            javaScriptCanOpenWindowsAutomatically = true
+            userAgentString = buildCleanUserAgent(userAgentString)
+        }
+    }
+
     private fun setupWebView() {
         val webView = binding.webView
         webView.setBackgroundColor(Color.parseColor("#070B10"))
@@ -165,21 +264,7 @@ class MainActivity : AppCompatActivity() {
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
 
-        webView.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            cacheMode = WebSettings.LOAD_DEFAULT
-            loadWithOverviewMode = true
-            useWideViewPort = true
-            builtInZoomControls = false
-            displayZoomControls = false
-            setSupportZoom(false)
-            mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            javaScriptCanOpenWindowsAutomatically = true
-            userAgentString = "$userAgentString CoinsSniperAndroid/1.0.1"
-        }
+        configureCommonSettings(webView.settings)
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -195,6 +280,18 @@ class MainActivity : AppCompatActivity() {
                         hideLoadingOverlay()
                     }
                 }
+            }
+
+            // Handle Firebase signInWithPopup inside an in-app modal so login never jumps to Chrome
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                openInAppAuthDialog(transport, resultMsg)
+                return true
             }
         }
 
@@ -263,8 +360,7 @@ class MainActivity : AppCompatActivity() {
                 val scheme = uri.scheme?.lowercase().orEmpty()
 
                 if (scheme == "http" || scheme == "https") {
-                    val host = uri.host?.lowercase().orEmpty()
-                    if (host == appHost || host.endsWith(".vercel.app") || host.contains("accounts.google")) {
+                    if (isInAppHost(uri.host.orEmpty())) {
                         return false
                     }
                     openExternalUri(uri)
@@ -332,6 +428,137 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
         }
+    }
+
+    /**
+     * Opens OAuth / Firebase signInWithPopup windows inside an in-app full-screen modal
+     * sharing the exact CookieManager jar so login returns straight back to the app.
+     */
+    private fun openInAppAuthDialog(transport: WebView.WebViewTransport, resultMsg: Message) {
+        closeAuthDialog()
+
+        val dp = resources.displayMetrics.density
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#070B10"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#0A1017"))
+            setPadding((14 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val titleView = TextView(this).apply {
+            text = "Sign in to Coins Sniper"
+            setTextColor(Color.parseColor("#F1F5F9"))
+            textSize = 14f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val closeBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_close)
+            setBackgroundColor(Color.TRANSPARENT)
+            contentDescription = "Close sign in"
+            setPadding((8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt(), (8 * dp).toInt())
+            setOnClickListener { closeAuthDialog() }
+        }
+
+        header.addView(titleView)
+        header.addView(closeBtn)
+
+        val popupWebView = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#070B10"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(popupWebView, true)
+        configureCommonSettings(popupWebView.settings)
+
+        popupWebView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val uri = request?.url ?: return false
+                val scheme = uri.scheme?.lowercase().orEmpty()
+                if (scheme == "http" || scheme == "https") {
+                    if (isInAppHost(uri.host.orEmpty())) {
+                        return false
+                    }
+                    openExternalUri(uri)
+                    return true
+                }
+                openExternalUri(uri)
+                return true
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                CookieManager.getInstance().flush()
+            }
+        }
+
+        popupWebView.webChromeClient = object : WebChromeClient() {
+            override fun onCloseWindow(window: WebView?) {
+                CookieManager.getInstance().flush()
+                closeAuthDialog()
+            }
+        }
+
+        root.addView(header)
+        root.addView(popupWebView)
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            windowInsets
+        }
+
+        dialog.setContentView(root)
+        dialog.window?.let { win ->
+            WindowCompat.setDecorFitsSystemWindows(win, false)
+            WindowInsetsControllerCompat(win, root).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
+        }
+        dialog.setOnDismissListener {
+            CookieManager.getInstance().flush()
+            authWebView?.destroy()
+            authWebView = null
+            authDialog = null
+        }
+
+        authDialog = dialog
+        authWebView = popupWebView
+        dialog.show()
+
+        transport.webView = popupWebView
+        resultMsg.sendToTarget()
+    }
+
+    private fun closeAuthDialog() {
+        try {
+            authDialog?.dismiss()
+        } catch (_: Exception) {
+        }
+        authDialog = null
+        authWebView = null
     }
 
     private fun guessMimeType(path: String): String = when {

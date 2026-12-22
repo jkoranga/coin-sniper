@@ -106,7 +106,7 @@ jobs:
             TAG="android-latest"
             TITLE="Coins Sniper Android (Latest Standalone APK)"
           fi
-          NOTES="Standalone Android APK v1.0.1 for Coins Sniper (https://coin-sniper.vercel.app/). Bundles the static UI shell locally for instant startup while keeping live market data & login connected. Install CoinsSniper-standalone.apk on Android 7.0+ (API 24+)."
+          NOTES="Standalone Android APK v1.0.2 for Coins Sniper (https://coin-sniper.vercel.app/). Fixes Android 15/16 bottom navigation bar overlap on timeframes and keeps Firebase/Google login inside the app instead of redirecting to Chrome. Install CoinsSniper-standalone.apk on Android 7.0+ (API 24+)."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-standalone.apk --clobber
           else
