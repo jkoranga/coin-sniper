@@ -122,7 +122,7 @@ jobs:
             TAG="android-latest"
             TITLE="Coins Sniper Android (Latest Standalone APK)"
           fi
-          NOTES="Standalone Android APK v1.0.3 for Coins Sniper (https://coin-sniper.vercel.app/). Built fresh from latest src/ (including InteractiveChart RSI divider, html2canvas screenshots, and web-push SW), with nav bar inset fix, instant bundled loading, and in-app login modal. Install CoinsSniper-standalone.apk on Android 7.0+ (API 24+)."
+          NOTES="Standalone Android APK v1.0.4 for Coins Sniper (https://coin-sniper.vercel.app/). Fixes Google/Firebase sign-in return flow by keeping all OAuth hops (including accounts.youtube.com/SetSID and regional google.* domains) inside the in-app popup modal, handling redirect callbacks back to the main WebView, and delaying popup teardown so postMessage completes. Install CoinsSniper-standalone.apk on Android 7.0+ (API 24+)."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-standalone.apk --clobber
           else

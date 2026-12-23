@@ -219,22 +219,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun isInAppHost(host: String): Boolean {
         val h = host.lowercase()
-        return h == appHost ||
-            h.endsWith(".vercel.app") ||
-            h.endsWith(".firebaseapp.com") ||
-            h.endsWith(".web.app") ||
-            h.endsWith(".google.com") ||
-            h.endsWith(".google.co.in") ||
-            h.endsWith(".googleapis.com") ||
-            h.endsWith(".googleusercontent.com") ||
-            h.endsWith(".gstatic.com") ||
-            h.contains("accounts.google") ||
-            h.contains("firebase")
+        if (h == appHost || h.endsWith(".vercel.app")) return true
+        if (h.endsWith(".firebaseapp.com") || h.endsWith(".web.app") || h.endsWith(".firebaseio.com")) return true
+        if (h.endsWith(".googleapis.com") || h.endsWith(".googleusercontent.com") || h.endsWith(".gstatic.com")) return true
+        if (h.endsWith(".youtube.com") || h == "youtube.com" || h == "g.co") return true
+        if (Regex("(^|\\.)google\\.[a-z.]+$").containsMatchIn(h)) return true
+        return h.contains("accounts.google") || h.contains("firebase")
     }
 
     @Suppress("DEPRECATION")
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureCommonSettings(settings: WebSettings) {
+        if (BuildConfig.DEBUG) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -462,12 +460,26 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        val titleStack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
         val titleView = TextView(this).apply {
             text = "Sign in to Coins Sniper"
             setTextColor(Color.parseColor("#F1F5F9"))
             textSize = 14f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
+
+        val hostView = TextView(this).apply {
+            text = "Connecting securely…"
+            setTextColor(Color.parseColor("#64748B"))
+            textSize = 11f
+            maxLines = 1
+        }
+
+        titleStack.addView(titleView)
+        titleStack.addView(hostView)
 
         val closeBtn = ImageButton(this).apply {
             setImageResource(R.drawable.ic_close)
@@ -477,8 +489,22 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { closeAuthDialog() }
         }
 
-        header.addView(titleView)
+        header.addView(titleStack)
         header.addView(closeBtn)
+
+        val authProgress = android.widget.ProgressBar(
+            this,
+            null,
+            android.R.attr.progressBarStyleHorizontal
+        ).apply {
+            max = 100
+            progress = 0
+            progressDrawable = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_progress_orange)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (2 * dp).toInt()
+            )
+        }
 
         val popupWebView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#070B10"))
@@ -488,37 +514,114 @@ class MainActivity : AppCompatActivity() {
                 1f
             )
         }
+        CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(popupWebView, true)
         configureCommonSettings(popupWebView.settings)
+
+        var handedBackToMain = false
+
+        fun finishAuthAndReturn(returnUrl: String?) {
+            if (handedBackToMain) return
+            handedBackToMain = true
+            CookieManager.getInstance().flush()
+            dialog.hide()
+            if (!returnUrl.isNullOrBlank()) {
+                binding.webView.loadUrl(returnUrl)
+            }
+            // Allow window.opener.postMessage / IndexedDB writes to finish before destroying popupWebView
+            mainHandler.postDelayed({
+                if (!isFinishing && !isDestroyed && authDialog === dialog) {
+                    closeAuthDialog()
+                }
+            }, 500L)
+        }
 
         popupWebView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val uri = request?.url ?: return false
                 val scheme = uri.scheme?.lowercase().orEmpty()
+                val host = uri.host?.lowercase().orEmpty()
+
                 if (scheme == "http" || scheme == "https") {
-                    if (isInAppHost(uri.host.orEmpty())) {
-                        return false
+                    // If Firebase redirected straight back to the app origin inside the popup,
+                    // close the popup and load that exact callback URL in the main WebView.
+                    if (host == appHost && !uri.path.orEmpty().startsWith("/__/auth/")) {
+                        finishAuthAndReturn(uri.toString())
+                        return true
                     }
-                    openExternalUri(uri)
-                    return true
+                    // Keep EVERY other http/https OAuth hop (including accounts.youtube.com/SetSID,
+                    // regional google.* domains, myaccount.google.com, firebaseapp.com) INSIDE the app.
+                    return false
                 }
-                openExternalUri(uri)
+
+                // Never let intent:// throw the user out to Chrome mid-login if a browser fallback exists
+                if (scheme == "intent") {
+                    try {
+                        val parsed = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+                        val fallback = parsed.getStringExtra("browser_fallback_url")
+                        if (!fallback.isNullOrBlank() &&
+                            (fallback.startsWith("https://") || fallback.startsWith("http://"))
+                        ) {
+                            view?.loadUrl(fallback)
+                            return true
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
                 return true
             }
 
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                val host = url?.let { Uri.parse(it).host }.orEmpty()
+                if (host.isNotBlank()) hostView.text = host
+                authProgress.visibility = View.VISIBLE
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
+                authProgress.visibility = View.GONE
                 CookieManager.getInstance().flush()
+                if (url != null) {
+                    val uri = Uri.parse(url)
+                    if (uri.host.equals(appHost, ignoreCase = true) &&
+                        !uri.path.orEmpty().startsWith("/__/auth/")
+                    ) {
+                        finishAuthAndReturn(url)
+                    }
+                }
             }
         }
 
         popupWebView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                if (newProgress in 1..99) {
+                    authProgress.visibility = View.VISIBLE
+                    authProgress.progress = newProgress
+                } else {
+                    authProgress.visibility = View.GONE
+                }
+            }
+
             override fun onCloseWindow(window: WebView?) {
-                CookieManager.getInstance().flush()
-                closeAuthDialog()
+                finishAuthAndReturn(null)
+            }
+
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                childResultMsg: Message?
+            ): Boolean {
+                val href = view?.hitTestResult?.extra
+                if (!href.isNullOrBlank() && (href.startsWith("https://") || href.startsWith("http://"))) {
+                    popupWebView.loadUrl(href)
+                    return true
+                }
+                return false
             }
         }
 
         root.addView(header)
+        root.addView(authProgress)
         root.addView(popupWebView)
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
