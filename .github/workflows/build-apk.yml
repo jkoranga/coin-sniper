@@ -6,7 +6,12 @@ on:
       - main
     paths:
       - "android/**"
-      - "dist/**"
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.js"
       - ".github/workflows/build-apk.yml"
     tags:
       - "apk-v*"
@@ -33,13 +38,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Sync latest web dist shell into APK assets
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build latest web app from src/ and bundle into APK assets
+        working-directory: .
         run: |
-          rm -rf app/src/main/assets/web
-          mkdir -p app/src/main/assets/web
-          cp -r ../dist/* app/src/main/assets/web/
+          rm -rf /tmp/cs-web-build android/app/src/main/assets/web
+          mkdir -p /tmp/cs-web-build android/app/src/main/assets/web
+          cp package.json package-lock.json index.html vite.config.js /tmp/cs-web-build/
+          cp -r src public /tmp/cs-web-build/
+          npm --prefix /tmp/cs-web-build ci --no-audit --no-fund
+          npm --prefix /tmp/cs-web-build run build
+          cp -r /tmp/cs-web-build/dist/* android/app/src/main/assets/web/
           python3 - <<'PY'
-          p = "app/src/main/assets/web/index.html"
+          p = "android/app/src/main/assets/web/index.html"
           s = open(p).read()
           s = s.replace('rel="stylesheet" />', 'rel="stylesheet" media="print" onload="this.media=\'all\'" />')
           for tag in [
@@ -50,6 +65,7 @@ jobs:
               s = s.replace(tag, '')
           open(p, "w").write(s)
           PY
+          ls -lh android/app/src/main/assets/web android/app/src/main/assets/web/assets
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -106,7 +122,7 @@ jobs:
             TAG="android-latest"
             TITLE="Coins Sniper Android (Latest Standalone APK)"
           fi
-          NOTES="Standalone Android APK v1.0.2 for Coins Sniper (https://coin-sniper.vercel.app/). Fixes Android 15/16 bottom navigation bar overlap on timeframes and keeps Firebase/Google login inside the app instead of redirecting to Chrome. Install CoinsSniper-standalone.apk on Android 7.0+ (API 24+)."
+          NOTES="Standalone Android APK v1.0.3 for Coins Sniper (https://coin-sniper.vercel.app/). Built fresh from latest src/ (including InteractiveChart RSI divider, html2canvas screenshots, and web-push SW), with nav bar inset fix, instant bundled loading, and in-app login modal. Install CoinsSniper-standalone.apk on Android 7.0+ (API 24+)."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-standalone.apk --clobber
           else

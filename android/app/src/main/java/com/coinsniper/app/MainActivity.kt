@@ -311,8 +311,10 @@ class MainActivity : AppCompatActivity() {
 
                 val assetPath = when {
                     rawPath.isEmpty() || rawPath == "/" || rawPath == "/index.html" -> "web/index.html"
-                    rawPath.startsWith("/assets/") || rawPath == "/favicon.svg" || rawPath == "/favicon.png" ->
-                        "web$rawPath"
+                    rawPath.startsWith("/assets/") ||
+                        rawPath == "/favicon.svg" ||
+                        rawPath == "/favicon.png" ||
+                        rawPath == "/firebase-messaging-sw.js" -> "web$rawPath"
                     else -> return null
                 }
 
