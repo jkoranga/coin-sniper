@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK & Play Store AAB
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
       - "android/**"
       - "src/**"
       - "public/**"
+      - "docs/**"
       - "index.html"
       - "package.json"
       - "package-lock.json"
@@ -18,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: "Publish APK as latest GitHub Release"
+        description: "Publish APK & AAB to GitHub Release"
         required: false
         type: boolean
         default: true
@@ -27,12 +28,8 @@ permissions:
   contents: write
 
 jobs:
-  build-apk:
+  build-android:
     runs-on: ubuntu-latest
-
-    defaults:
-      run:
-        working-directory: android
 
     steps:
       - name: Checkout repository
@@ -43,14 +40,14 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Build latest web app from src/ and bundle into APK assets
-        working-directory: .
+      - name: Run web unit tests & build latest src/ into APK assets
         run: |
           rm -rf /tmp/cs-web-build android/app/src/main/assets/web
           mkdir -p /tmp/cs-web-build android/app/src/main/assets/web
           cp package.json package-lock.json index.html vite.config.js /tmp/cs-web-build/
-          cp -r src public /tmp/cs-web-build/
+          cp -r src public tests /tmp/cs-web-build/
           npm --prefix /tmp/cs-web-build ci --no-audit --no-fund
+          npm --prefix /tmp/cs-web-build test
           npm --prefix /tmp/cs-web-build run build
           cp -r /tmp/cs-web-build/dist/* android/app/src/main/assets/web/
           python3 - <<'PY'
@@ -65,7 +62,6 @@ jobs:
               s = s.replace(tag, '')
           open(p, "w").write(s)
           PY
-          ls -lh android/app/src/main/assets/web android/app/src/main/assets/web/assets
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -73,40 +69,63 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Ensure Android SDK Platform 35 & Build Tools
+      - name: Ensure Android SDK Platform 36 & Build Tools
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Ensure gradlew is executable
-        run: chmod +x gradlew
-
-      - name: Build Standalone Debug APK
+      - name: Prepare release signing keystore (if configured in Secrets)
         env:
-          COINS_SNIPER_RAZORPAY_KEY_ID: ${{ secrets.COINS_SNIPER_RAZORPAY_KEY_ID }}
-          COINS_SNIPER_BACKEND_URL: ${{ secrets.COINS_SNIPER_BACKEND_URL }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          ARGS=("--no-daemon")
-          if [ -n "$COINS_SNIPER_RAZORPAY_KEY_ID" ]; then
-            ARGS+=("-PCOINS_SNIPER_RAZORPAY_KEY_ID=$COINS_SNIPER_RAZORPAY_KEY_ID")
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.jks"
+            echo "KEYSTORE_FILE=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=release-signed" >> "$GITHUB_ENV"
+          else
+            echo "::warning::KEYSTORE_BASE64 secret not set. bundleRelease will use debug signing for dry-run verification only."
+            echo "SIGNING_MODE=debug-signed-dry-run" >> "$GITHUB_ENV"
           fi
-          if [ -n "$COINS_SNIPER_BACKEND_URL" ]; then
-            ARGS+=("-PCOINS_SNIPER_BACKEND_URL=$COINS_SNIPER_BACKEND_URL")
-          fi
-          ./gradlew assembleDebug "${ARGS[@]}"
-          cp app/build/outputs/apk/debug/app-debug.apk CoinsSniper-standalone.apk
-          ls -lh CoinsSniper-standalone.apk
 
-      - name: Upload APK artifact
+      - name: Run Android JUnit unit tests
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Build Debug APK & Play Store AAB
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          COINS_SNIPER_ADS_ENABLED: ${{ secrets.COINS_SNIPER_ADS_ENABLED || 'false' }}
+          COINS_SNIPER_ADMOB_APP_ID: ${{ secrets.COINS_SNIPER_ADMOB_APP_ID }}
+          COINS_SNIPER_ADMOB_BANNER_ID: ${{ secrets.COINS_SNIPER_ADMOB_BANNER_ID }}
+        run: |
+          ./gradlew assembleDebug bundleRelease --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk CoinsSniper-debug.apk
+          cp app/build/outputs/bundle/release/app-release.aab CoinsSniper-playstore.aab
+          ls -lh CoinsSniper-debug.apk CoinsSniper-playstore.aab
+
+      - name: Upload Testing APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CoinsSniper-standalone-apk
-          path: android/CoinsSniper-standalone.apk
+          name: CoinsSniper-debug-apk
+          path: android/CoinsSniper-debug.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload Play Store AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CoinsSniper-playstore-aab
+          path: android/CoinsSniper-playstore.aab
           if-no-files-found: error
           retention-days: 90
 
@@ -115,18 +134,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          cd android
           if [[ "${GITHUB_REF}" == refs/tags/apk-v* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
             TITLE="Coins Sniper Android (${TAG})"
           else
             TAG="android-latest"
-            TITLE="Coins Sniper Android (Latest Standalone APK)"
+            TITLE="Coins Sniper Android v2.0.0 (API 36 · Zero Vercel)"
           fi
-          NOTES="Standalone Android APK v1.0.4 for Coins Sniper (https://coin-sniper.vercel.app/). Fixes Google/Firebase sign-in return flow by keeping all OAuth hops (including accounts.youtube.com/SetSID and regional google.* domains) inside the in-app popup modal, handling redirect callbacks back to the main WebView, and delaying popup teardown so postMessage completes. Install CoinsSniper-standalone.apk on Android 7.0+ (API 24+)."
+          NOTES="Coins Sniper Android v2.0.0 (com.jkoranga.coinsniper, minSdk 24, targetSdk 36). Zero Vercel dependency (direct public HTTPS feeds + offline snapshot cache), first-launch Consent screen, Privacy Policy, WorkManager/Foreground Service alerts with colored UP/DOWN cards, 4 tones + Silent + custom picker, deep-link to live chart. Signing mode: ${SIGNING_MODE}."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" CoinsSniper-standalone.apk --clobber
+            gh release upload "$TAG" CoinsSniper-debug.apk CoinsSniper-playstore.aab --clobber
           else
-            gh release create "$TAG" CoinsSniper-standalone.apk \
+            gh release create "$TAG" CoinsSniper-debug.apk CoinsSniper-playstore.aab \
               --title "$TITLE" \
               --notes "$NOTES" \
               --latest

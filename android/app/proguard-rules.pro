@@ -1,18 +1,13 @@
-# Preserve Razorpay SDK classes and callbacks
+# Keep JavascriptInterface bridge methods for WebView <-> native communication
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
 -keepattributes JavascriptInterface
 -keepattributes *Annotation*
--dontwarn com.razorpay.**
--keep class com.razorpay.** { *; }
--optimizations !method/inlining/*
--keepclasseswithmembers class * {
-    public void onPayment*(...);
-}
--keepclassmembers class * implements com.razorpay.PaymentResultWithDataListener {
-    public *;
-}
--keepclassmembers class * implements com.razorpay.PaymentResultListener {
-    public *;
-}
+
+# Keep WorkManager workers & Foreground Service classes
+-keep class com.jkoranga.coinsniper.BackgroundScannerWorker { *; }
+-keep class com.jkoranga.coinsniper.ScannerForegroundService { *; }
+
+# Keep model classes serialized cleanly
+-keep class com.jkoranga.coinsniper.** { *; }

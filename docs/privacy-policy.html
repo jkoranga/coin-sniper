@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Coins Sniper</title>
+  <style>
+    :root {
+      --bg: #070b10;
+      --surface: #0e151e;
+      --border: #1e2a38;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --orange: #f97316;
+      --cyan: #06b6d4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .wrap { max-width: 820px; margin: 0 auto; padding: 30px 20px 64px; }
+    a { color: var(--cyan); }
+    h1 { font-size: 28px; margin: 12px 0 6px; }
+    .meta { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 14px;
+    }
+    h2 { font-size: 17px; margin: 0 0 8px; color: var(--orange); }
+    p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a href="./index.html" style="font-size:13px;text-decoration:none;">← Back to Coins Sniper</a>
+    <h1>Privacy Policy &amp; Notice</h1>
+    <div class="meta">Package ID: <code>com.jkoranga.coinsniper</code> · Effective Date: December 28, 2026</div>
+
+    <section id="consent">
+      <h2>1. Read-Only Public Market Feeds</h2>
+      <p>Coins Sniper reads publicly available, unauthenticated market data directly over HTTPS from public cryptocurrency exchanges (Bybit, Binance Futures, and Delta Exchange India) strictly for chart viewing and pattern scanning. The app never requests exchange API keys, wallet private keys, or trading/withdrawal permissions.</p>
+    </section>
+
+    <section>
+      <h2>2. Firebase Usage (Optional Sign-In &amp; Cloud Sync)</h2>
+      <p>If you optionally sign in using Google or Email/Password, Firebase Authentication (Google LLC) processes your email address, display name, and authentication UID. Cloud Firestore stores your custom patterns, scanner preferences, and alert cooldown metadata so they sync across devices. You may use core market scanning without signing in.</p>
+    </section>
+
+    <section>
+      <h2>3. Local Storage &amp; Offline Cache</h2>
+      <p>The app stores consent acceptance, notification tone preferences, custom patterns, and a timestamped offline snapshot of the last scanned market symbols and candles locally on your device so you can keep viewing recent data when your internet connection drops.</p>
+    </section>
+
+    <section>
+      <h2>4. Optional Notifications &amp; Background Scanning</h2>
+      <p>Background pattern alerts are OFF by default and strictly opt-in. On Android 13+, enabling alerts requests the <code>POST_NOTIFICATIONS</code> runtime permission. Users can choose between a battery-friendly 15-minute WorkManager scan or a user-toggled 15-second <code>dataSync</code> Foreground Service that displays a silent ongoing notification with a Stop button.</p>
+    </section>
+
+    <section>
+      <h2>5. Ads &amp; Future UMP Consent</h2>
+      <p>The initial Google Play Closed Testing build (12 testers / 14 days) is completely ad-free. Future production releases may integrate Google AdMob along with Google User Messaging Platform (UMP) consent prompts where required before loading personalized ads.</p>
+    </section>
+
+    <section>
+      <h2>6. Children's Privacy</h2>
+      <p>Coins Sniper is a financial market analytics tool intended for adults (18+) and is not directed to children under 13. We do not knowingly collect personal information from children.</p>
+    </section>
+
+    <section>
+      <h2>7. Contact Email &amp; Data Deletion</h2>
+      <p>For privacy questions, support, or account/cloud data deletion requests, please email <a href="mailto:jkoranga.dev@gmail.com">jkoranga.dev@gmail.com</a> with your sign-in email address.</p>
+    </section>
+
+    <section>
+      <h2>8. Not Financial Advice &amp; Delta Exchange Disclaimer</h2>
+      <p>Coins Sniper is provided solely for informational and educational pattern-scanning purposes. It does not provide financial, investment, or trading advice, and does not guarantee profits. Coins Sniper is an independent tool and is NOT affiliated with, endorsed by, or officially connected to Delta Exchange, Bybit, or Binance.</p>
+    </section>
+  </div>
+</body>
+</html>

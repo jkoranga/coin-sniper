@@ -4,19 +4,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-
-    <!-- Required on Android 11+ so Razorpay can discover installed UPI apps -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.VIEW" />
-            <data android:scheme="upi" />
-        </intent>
-        <package android:name="com.google.android.apps.nbu.paisa.user" />
-        <package android:name="com.phonepe.app" />
-        <package android:name="net.one97.paytm" />
-        <package android:name="in.org.npci.upiapp" />
-        <package android:name="in.amazon.mShop.android.shopping" />
-    </queries>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application
         android:name=".CoinsSniperApp"
@@ -28,7 +18,12 @@
         android:theme="@style/Theme.CoinsSniper"
         android:hardwareAccelerated="true"
         android:usesCleartextTraffic="false"
-        tools:targetApi="35">
+        tools:targetApi="36">
+
+        <!-- Future-ready AdMob App ID metadata (unused while ADS_ENABLED=false) -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${ADMOB_APP_ID}" />
 
         <activity
             android:name=".MainActivity"
@@ -40,20 +35,28 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Deep-link handler for notification taps & coinsniper://chart?symbol=BTCUSDT&tf=15m -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="coinsniper"
+                    android:host="chart" />
+            </intent-filter>
         </activity>
 
         <activity
-            android:name=".PaywallActivity"
+            android:name=".ConsentActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- Razorpay Checkout Activity theme override -->
-        <activity
-            android:name="com.razorpay.CheckoutActivity"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
-            android:theme="@style/CheckoutTheme"
-            tools:replace="android:theme" />
+        <!-- Optional 15s Foreground Service for live pattern alerts (Android 14/15/16 dataSync type) -->
+        <service
+            android:name=".ScannerForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
     </application>
 

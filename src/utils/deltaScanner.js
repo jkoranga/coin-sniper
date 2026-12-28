@@ -23,16 +23,18 @@ export async function fetchDeltaSymbols() {
 }
 
 async function loadDeltaSymbols() {
-  // Bybit /v5/market/tickers has live price + volume (turnover24h) for all linear perps
+  // Direct public market APIs (0 Vercel / serverless dependency).
+  // Android native MarketApiBridge intercepts /api/delta-symbols locally when needed.
   const URLS = [
     `${BYBIT}/v5/market/tickers?category=linear`,
     `${BINANCE_FUTURES}/fapi/v1/ticker/24hr`,
-    `/api/delta-symbols`,
+    `https://api.india.delta.exchange/v2/tickers?contract_types=perpetual_futures`,
+    `https://api.india.delta.exchange/v2/products?contract_types=perpetual_futures&states=live&page_size=500`,
   ]
 
   for (const url of URLS) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(10000) })
+      const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
       if (!res.ok) continue
       const data = await res.json()
 
@@ -96,11 +98,14 @@ export async function fetchDeltaCandles(symbol, interval = '15m', limit = 60, ti
   const requestLimit = Math.min(1000, Math.max(3, limit + 5))
   let lastError = null
 
-  // Bybit kline endpoint — open CORS, no auth, rate-limit generous
+  // Direct public kline endpoints — zero Vercel/serverless dependency
+  const nowSec = Math.floor(Date.now() / 1000)
+  const stepSec = ({ '1m':60,'3m':180,'5m':300,'15m':900,'30m':1800,'1h':3600,'4h':14400,'1d':86400,'Day':86400,'1w':604800 })[interval] || 900
+  const startSec = nowSec - (requestLimit + 2) * stepSec
   const URLS = [
     `${BYBIT}/v5/market/kline?category=linear&symbol=${symbol}&interval=${iv}&limit=${requestLimit}`,
     `${BINANCE_FUTURES}/fapi/v1/klines?symbol=${encodeURIComponent(symbol)}&interval=${interval === '1d' || interval === 'Day' ? '1d' : interval}&limit=${requestLimit}`,
-    `/api/delta-candles?symbol=${symbol}&resolution=${iv}&limit=${limit}`,
+    `https://api.india.delta.exchange/v2/history/candles?symbol=${encodeURIComponent(symbol)}&resolution=${encodeURIComponent(iv === 'D' ? '1d' : iv === 'W' ? '1w' : interval)}&start=${startSec}&end=${nowSec}`,
   ]
 
   const retryUrls = new Set()

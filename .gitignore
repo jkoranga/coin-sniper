@@ -1,2 +1,26 @@
 .ideavo/project
 *.log
+
+# Environment & secrets (NEVER commit)
+.env
+.env.local
+.env.*.local
+**/.env
+**/.env.local
+!**/.env.example
+
+# Android signing & build outputs
+*.jks
+*.keystore
+*.aab
+*.apk
+keystore.properties
+android/keystore.properties
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+
+# Node / temporary artifacts
+node_modules/
+/tmp/
