@@ -140,9 +140,9 @@ jobs:
             TITLE="Coins Sniper Android (${TAG})"
           else
             TAG="android-latest"
-            TITLE="Coins Sniper Android v2.0.0 (API 36 · Zero Vercel)"
+            TITLE="Coins Sniper Android v2.1.0 (Single Header · Pattern Alerts)"
           fi
-          NOTES="Coins Sniper Android v2.0.0 (com.jkoranga.coinsniper, minSdk 24, targetSdk 36). Zero Vercel dependency (direct public HTTPS feeds + offline snapshot cache), first-launch Consent screen, Privacy Policy, WorkManager/Foreground Service alerts with colored UP/DOWN cards, 4 tones + Silent + custom picker, deep-link to live chart. Signing mode: ${SIGNING_MODE}."
+          NOTES="Coins Sniper Android v2.1.0 (com.jkoranga.coinsniper, targetSdk 36). Removed duplicate native top bar (single header), pattern-signal-only alerts, 3 distinct Alert option cards (Sound & Tone, Telegram, Web Push), Background Service Notification Enable/Disable button inside Settings -> Alerts & Notifications, and native Web Push bridge."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-debug.apk CoinsSniper-playstore.aab --clobber
           else

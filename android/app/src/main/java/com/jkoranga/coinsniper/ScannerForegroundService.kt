@@ -15,19 +15,20 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /**
- * Optional user-toggled 15s Foreground Service (type=dataSync) with:
+ * Optional user-toggled Foreground Service (type=dataSync) with:
  * - Silent ongoing notification + Stop action button
  * - Android 15/16 onTimeout(startId, fgsType) handling for dataSync quota limits
- * - Direct public HTTPS market feeds (0 Vercel dependency)
+ * - Direct public HTTPS cache sync (0 Vercel dependency)
+ *
+ * IMPORTANT: Never fires generic price-mover alerts!
+ * Alerts are strictly dispatched when an actual enabled user pattern matches.
  */
 class ScannerForegroundService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var scanJob: Job? = null
-    private val lastAlerted = mutableMapOf<String, Long>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -39,7 +40,10 @@ class ScannerForegroundService : Service() {
         }
 
         AlertNotifier.ensureChannels(this)
-        val notification = AlertNotifier.buildSilentForegroundNotification(this, "Scanning Delta pairs every 15s…")
+        val notification = AlertNotifier.buildSilentForegroundNotification(
+            this,
+            "Active · Waiting for matched pattern signals"
+        )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 AppConfig.NOTIFICATION_ID_FGS,
@@ -53,38 +57,11 @@ class ScannerForegroundService : Service() {
         if (scanJob?.isActive != true) {
             scanJob = scope.launch {
                 val bridge = MarketApiBridge(applicationContext)
-                val cache = OfflineCacheStore(applicationContext)
                 val prefs = AlertPreferences(applicationContext)
 
                 while (isActive && prefs.alertsEnabled) {
-                    val symbols = bridge.fetchSymbolsList()
-                    val threshold = prefs.minChangeAlertPct.toDouble()
-                    val now = System.currentTimeMillis()
-                    val tf = prefs.activeTimeframe
-
-                    val topMover = symbols
-                        .filter { it.volume >= 1_000_000.0 && abs(it.change24h) >= threshold }
-                        .maxByOrNull { abs(it.change24h) }
-
-                    if (topMover != null) {
-                        val lastTs = lastAlerted[topMover.symbol] ?: 0L
-                        if (now - lastTs > 10 * 60_000L) {
-                            lastAlerted[topMover.symbol] = now
-                            val isBull = topMover.change24h >= 0
-                            val signal = SignalRecord(
-                                symbol = topMover.symbol,
-                                timeframe = tf,
-                                pattern = if (isBull) "Live UP Breakout" else "Live DOWN Breakdown",
-                                isBull = isBull,
-                                price = topMover.markPrice,
-                                changePct = topMover.change24h,
-                                timestampMillis = now
-                            )
-                            cache.recordSignal(signal)
-                            AlertNotifier.postSignalAlert(applicationContext, signal)
-                        }
-                    }
-
+                    // Refresh public symbol snapshot cache; alerts only fire from matched patterns
+                    bridge.fetchSymbolsJson(forceFresh = true)
                     delay(15_000L)
                 }
                 stopSelfCleanly()

@@ -138,45 +138,149 @@ function TgTestBtn({ token, chatId, onSave }) {
   )
 }
 
+const NATIVE_TONES = [
+  { id: 'radar_ping', label: 'Radar Ping' },
+  { id: 'bull_chime', label: 'Bull Chime' },
+  { id: 'bear_pulse', label: 'Bear Pulse' },
+  { id: 'soft_bell', label: 'Soft Bell' },
+  { id: 'silent', label: 'Silent' },
+  { id: 'custom', label: 'Custom Phone Tone' },
+]
+
 export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
-  // Buffer telegram fields locally — flush to settings on blur to avoid stale-closure issues
+  const nativeBridge = typeof window !== 'undefined' ? window.CoinsSniperNative : null
+  const isAndroid = Boolean(nativeBridge)
+
   const [tgToken, setTgToken] = React.useState(cfg.tgToken || '')
   const [tgChatId, setTgChatId] = React.useState(cfg.tgChatId || '')
   const [notificationSync, setNotificationSync] = React.useState(false)
+  const [pushTestStatus, setPushTestStatus] = React.useState('idle')
+
+  // Native Android Background Service & Tone state
+  const [bgEnabled, setBgEnabled] = React.useState(() => Boolean(nativeBridge?.isBackgroundAlertsEnabled?.()))
+  const [scanMode, setScanMode] = React.useState(() => nativeBridge?.getScanMode?.() || 'work_15m')
+  const [alertTone, setAlertTone] = React.useState(() => nativeBridge?.getAlertTone?.() || 'radar_ping')
+  const [customToneTitle, setCustomToneTitle] = React.useState(() => nativeBridge?.getCustomToneTitle?.() || 'Default Ringtone')
+
   const applyNotificationPatch = async patch => {
     setNotificationSync(true)
     try {
       update?.(patch)
       if (user && saveNowWithPatch) {
-        const [saved,synced] = await Promise.all([saveNowWithPatch(patch),syncBackgroundScanner(user,{...cfg,...patch})])
+        const [saved, synced] = await Promise.all([saveNowWithPatch(patch), syncBackgroundScanner(user, { ...cfg, ...patch })])
         if (!saved || !synced) throw new Error('Notification settings sync failed. Please retry; background alerts may still be active.')
       }
     } finally { setNotificationSync(false) }
   }
-  const [pushTestStatus, setPushTestStatus] = React.useState('idle')
+
   const runPushTest = async () => {
     setPushTestStatus('sending')
     try { await sendWebPushTest(); setPushTestStatus('ok') }
     catch (error) { window.alert(error?.message || 'Test push failed.'); setPushTestStatus('fail') }
-    setTimeout(() => setPushTestStatus('idle'), 5000)
+    setTimeout(() => setPushTestStatus('idle'), 4000)
+  }
+
+  const toggleBackgroundService = () => {
+    const next = !bgEnabled
+    if (nativeBridge?.setBackgroundAlertsEnabled) {
+      nativeBridge.setBackgroundAlertsEnabled(next)
+    }
+    setBgEnabled(next)
   }
 
   React.useEffect(() => { setTgToken(cfg.tgToken || '') }, [cfg.tgToken])
   React.useEffect(() => { setTgChatId(cfg.tgChatId || '') }, [cfg.tgChatId])
 
+  const cardStyle = {
+    background: 'var(--bg2)',
+    border: '1px solid var(--border)',
+    borderRadius: 10,
+    padding: '12px 14px',
+    marginBottom: 10,
+  }
+  const badgeStyle = {
+    fontSize: 9,
+    fontFamily: 'var(--mono)',
+    fontWeight: 700,
+    letterSpacing: '.06em',
+    padding: '2px 7px',
+    borderRadius: 999,
+    background: 'rgba(255,107,0,0.12)',
+    color: '#ff6b00',
+    border: '1px solid rgba(255,107,0,0.35)',
+  }
+
   return (
     <div>
-      <SectionHeader title="Alerts & Notifications" sub="Sound, Telegram and push notification settings" />
-      <SectionCard>
-        <SettingRow label="Sound Alert" sub={cfg.soundEnabled ? 'Plays tone on each signal' : 'Silent mode'}>
-          <Toggle checked={!!cfg.soundEnabled} onChange={v => set('soundEnabled', v)} />
-        </SettingRow>
-        <SettingRow label="Telegram Alert" sub={notificationSync ? "Syncing notification settings…" : cfg.tgOn ? 'Sending to your Telegram bot' : 'Disabled'}>
-          <Toggle checked={!!cfg.tgOn} onChange={async v => { if(notificationSync)return; try { await applyNotificationPatch({tgOn:v}) } catch(error) { window.alert(error.message) } }} />
-        </SettingRow>
+      <SectionHeader title="Alerts" sub="Pattern-signal alerts only · 3 alert options + Background Service controls" />
 
+      {/* Option 1: Sound & Tone Alert */}
+      <div style={cardStyle}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>1. Sound Alert</span>
+            <span style={badgeStyle}>ALERT</span>
+          </div>
+          <Toggle checked={!!cfg.soundEnabled} onChange={v => set('soundEnabled', v)} />
+        </div>
+        <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', marginBottom: isAndroid ? 8 : 0 }}>
+          {cfg.soundEnabled ? 'Plays tone only when a pattern signal matches' : 'Silent mode'}
+        </div>
+        {isAndroid && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+            <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text2)' }}>Alert Tone:</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {NATIVE_TONES.map(t => {
+                const active = alertTone === t.id
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      if (t.id === 'custom') {
+                        nativeBridge.pickCustomTone?.()
+                        setAlertTone('custom')
+                        setTimeout(() => setCustomToneTitle(nativeBridge.getCustomToneTitle?.() || 'Custom Tone'), 800)
+                      } else {
+                        nativeBridge.setAlertTone?.(t.id)
+                        setAlertTone(t.id)
+                      }
+                    }}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: 7,
+                      fontSize: 10,
+                      fontFamily: 'var(--mono)',
+                      fontWeight: active ? 700 : 500,
+                      cursor: 'pointer',
+                      border: `1px solid ${active ? '#ff6b00' : 'var(--border2)'}`,
+                      background: active ? 'rgba(255,107,0,0.16)' : 'var(--bg1)',
+                      color: active ? '#ff6b00' : 'var(--text2)',
+                    }}
+                  >
+                    {t.id === 'custom' && alertTone === 'custom' ? `Custom (${customToneTitle})` : t.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Option 2: Telegram Alert */}
+      <div style={cardStyle}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>2. Telegram Alert</span>
+            <span style={badgeStyle}>ALERT</span>
+          </div>
+          <Toggle checked={!!cfg.tgOn} onChange={async v => { if (notificationSync) return; try { await applyNotificationPatch({ tgOn: v }) } catch (error) { window.alert(error.message) } }} />
+        </div>
+        <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)' }}>
+          {notificationSync ? 'Syncing notification settings…' : cfg.tgOn ? 'Sends matched pattern signals to your Telegram bot' : 'Disabled'}
+        </div>
         {cfg.tgOn && (
-          <div style={{ paddingTop: 12 }}>
+          <div style={{ paddingTop: 10 }}>
             <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', marginBottom: 5 }}>Bot Token:</div>
             <input
               className="field"
@@ -200,11 +304,15 @@ export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
             </div>
           </div>
         )}
+      </div>
 
-        <SettingRow
-          label="Web Push Notification"
-          sub={cfg.webPushOn ? 'Browser permission enabled' : 'Receive alerts when the app is closed'}
-        >
+      {/* Option 3: Web Push / Pattern Signal Alert */}
+      <div style={cardStyle}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>3. Web Push Alert</span>
+            <span style={badgeStyle}>ALERT</span>
+          </div>
           <Toggle
             checked={!!cfg.webPushOn}
             onChange={async v => {
@@ -217,23 +325,100 @@ export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
                 } else {
                   patch = { webPushOn: false }
                 }
-
                 await applyNotificationPatch(patch)
-
-                if (v) window.alert('Web Push is enabled and saved to your login account. Background alerts will continue when the app is closed.')
               } catch (error) {
                 window.alert(error?.message || 'Could not update Web Push settings.')
               }
             }}
           />
-        </SettingRow>
-        <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', padding: '0 2px 8px' }}>
-          Push registration for this browser/device. Telegram alerts remain unchanged.
         </div>
-        <button onClick={runPushTest} disabled={!cfg.webPushOn || pushTestStatus === 'sending'} style={{ width: '100%', margin: '4px 0 10px', padding: '10px', borderRadius: 7, border: '1px solid var(--green)', background: 'var(--green-dim)', color: 'var(--green)', fontFamily: 'var(--mono)', fontSize: 11, fontWeight: 700, cursor: !cfg.webPushOn || pushTestStatus === 'sending' ? 'not-allowed' : 'pointer', opacity: !cfg.webPushOn ? 0.55 : 1 }}>
-          {!cfg.webPushOn ? 'TURN ON WEB PUSH FIRST' : pushTestStatus === 'sending' ? 'SENDING TEST PUSH…' : pushTestStatus === 'ok' ? '✓ TEST PUSH SENT' : pushTestStatus === 'fail' ? '✗ TRY AGAIN' : 'TEST WEB PUSH'}
+        <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', marginBottom: 8 }}>
+          {cfg.webPushOn ? 'Enabled · Fires strictly for matched pattern signals' : 'Receive UP/DOWN pattern alerts on this device'}
+        </div>
+        <button
+          type="button"
+          onClick={runPushTest}
+          disabled={!cfg.webPushOn || pushTestStatus === 'sending'}
+          style={{
+            width: '100%', padding: '9px', borderRadius: 7,
+            border: '1px solid var(--green)', background: 'var(--green-dim)', color: 'var(--green)',
+            fontFamily: 'var(--mono)', fontSize: 11, fontWeight: 700,
+            cursor: !cfg.webPushOn || pushTestStatus === 'sending' ? 'not-allowed' : 'pointer',
+            opacity: !cfg.webPushOn ? 0.55 : 1,
+          }}
+        >
+          {!cfg.webPushOn ? 'TURN ON WEB PUSH FIRST' : pushTestStatus === 'sending' ? 'SENDING TEST ALERT…' : pushTestStatus === 'ok' ? '✓ TEST ALERT SENT' : pushTestStatus === 'fail' ? '✗ TRY AGAIN' : 'TEST PATTERN ALERT'}
         </button>
-      </SectionCard>
+      </div>
+
+      {/* Background Service Notification Enable / Disable Control */}
+      <div style={{ ...cardStyle, borderColor: bgEnabled ? 'rgba(0,230,118,0.45)' : 'var(--border)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>Background Service Notification</div>
+            <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', marginTop: 2 }}>
+              {isAndroid
+                ? (bgEnabled ? `Active · ${scanMode === 'fg_15s' ? '15s Live Service (silent status)' : '15-min Battery Saver'}` : 'Disabled · Tap Enable to keep pattern alerts active')
+                : 'Available inside the Coins Sniper Android APK'}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={!isAndroid}
+            onClick={toggleBackgroundService}
+            style={{
+              padding: '8px 14px',
+              borderRadius: 8,
+              border: `1px solid ${bgEnabled ? 'var(--red)' : 'var(--green)'}`,
+              background: bgEnabled ? 'var(--red-dim)' : 'var(--green-dim)',
+              color: bgEnabled ? 'var(--red)' : 'var(--green)',
+              fontFamily: 'var(--mono)',
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: isAndroid ? 'pointer' : 'not-allowed',
+              opacity: isAndroid ? 1 : 0.5,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {bgEnabled ? 'Disable' : 'Enable'}
+          </button>
+        </div>
+
+        {isAndroid && (
+          <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
+            {[
+              { id: 'work_15m', label: '15-min WorkManager' },
+              { id: 'fg_15s', label: '15s Foreground Service' },
+            ].map(m => {
+              const active = scanMode === m.id
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    nativeBridge.setScanMode?.(m.id)
+                    setScanMode(m.id)
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: '7px 8px',
+                    borderRadius: 7,
+                    fontSize: 10,
+                    fontFamily: 'var(--mono)',
+                    fontWeight: active ? 700 : 500,
+                    cursor: 'pointer',
+                    border: `1px solid ${active ? '#ff6b00' : 'var(--border2)'}`,
+                    background: active ? 'rgba(255,107,0,0.14)' : 'var(--bg1)',
+                    color: active ? '#ff6b00' : 'var(--text2)',
+                  }}
+                >
+                  {m.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

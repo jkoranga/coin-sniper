@@ -250,8 +250,6 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
-        val topBarBaseHeight = (44 * resources.displayMetrics.density).toInt()
-        val topBarHPad = (12 * resources.displayMetrics.density).toInt()
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, windowInsets ->
             val insets = windowInsets.getInsets(
@@ -259,11 +257,7 @@ class MainActivity : AppCompatActivity() {
                     WindowInsetsCompat.Type.displayCutout() or
                     WindowInsetsCompat.Type.ime()
             )
-            binding.topBar.layoutParams = binding.topBar.layoutParams.apply {
-                height = topBarBaseHeight + insets.top
-            }
-            binding.topBar.setPadding(topBarHPad, insets.top, topBarHPad, 0)
-            view.setPadding(insets.left, 0, insets.right, insets.bottom)
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
             windowInsets
         }
         ViewCompat.requestApplyInsets(binding.root)
@@ -948,6 +942,93 @@ class MainActivity : AppCompatActivity() {
         fun openAlertsSettings() {
             mainHandler.post { showAlertsDialog() }
         }
+
+        @JavascriptInterface
+        fun isBackgroundAlertsEnabled(): Boolean = alertPrefs.alertsEnabled
+
+        @JavascriptInterface
+        fun setBackgroundAlertsEnabled(enabled: Boolean) {
+            mainHandler.post {
+                if (enabled) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        !AlertNotifier.hasNotificationPermission(this@MainActivity)
+                    ) {
+                        notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        return@post
+                    }
+                    alertPrefs.alertsEnabled = true
+                    applyBackgroundScanState()
+                    Toast.makeText(this@MainActivity, "Background service notification enabled", Toast.LENGTH_SHORT).show()
+                } else {
+                    alertPrefs.alertsEnabled = false
+                    applyBackgroundScanState()
+                    Toast.makeText(this@MainActivity, "Background service notification disabled", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun getScanMode(): String = alertPrefs.scanMode.id
+
+        @JavascriptInterface
+        fun setScanMode(mode: String) {
+            mainHandler.post {
+                alertPrefs.scanMode = ScanMode.fromId(mode)
+                applyBackgroundScanState()
+            }
+        }
+
+        @JavascriptInterface
+        fun getAlertTone(): String = alertPrefs.alertTone.id
+
+        @JavascriptInterface
+        fun setAlertTone(tone: String) {
+            mainHandler.post {
+                val chosen = AlertTone.fromId(tone)
+                alertPrefs.alertTone = chosen
+                AlertNotifier.ensureChannels(this@MainActivity)
+                Toast.makeText(this@MainActivity, "Alert tone: ${chosen.label}", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        @JavascriptInterface
+        fun getCustomToneTitle(): String = alertPrefs.customToneTitle
+
+        @JavascriptInterface
+        fun pickCustomTone() {
+            mainHandler.post { launchCustomTonePicker() }
+        }
+
+        @JavascriptInterface
+        fun notifyPatternSignal(
+            symbol: String,
+            timeframe: String,
+            side: String,
+            patternName: String,
+            price: Double,
+            changePct: Double
+        ): Boolean {
+            if (symbol.isBlank() || patternName.isBlank()) return false
+            val signal = SignalRecord(
+                symbol = symbol.uppercase(),
+                timeframe = timeframe.ifBlank { "15m" },
+                pattern = patternName,
+                isBull = side.equals("bull", ignoreCase = true) || side.equals("up", ignoreCase = true) || side.equals("buy", ignoreCase = true),
+                price = if (price.isFinite()) price else 0.0,
+                changePct = if (changePct.isFinite()) changePct else 0.0,
+                timestampMillis = System.currentTimeMillis()
+            )
+            offlineCache.recordSignal(signal)
+            return AlertNotifier.postSignalAlert(this@MainActivity, signal)
+        }
+
+        @JavascriptInterface
+        fun sendTestPatternAlert(isBull: Boolean) {
+            mainHandler.post { sendTestAlert(isBull) }
+        }
+
+        @JavascriptInterface
+        fun getNotificationPermissionState(): Boolean = AlertNotifier.hasNotificationPermission(this@MainActivity)
 
         @JavascriptInterface
         fun getLastSyncTime(): String = offlineCache.getLastSyncFormatted()

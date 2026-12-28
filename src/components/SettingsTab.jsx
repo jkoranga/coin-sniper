@@ -1191,9 +1191,9 @@ export default function SettingsTab({ settings, set, update, reset, clearSortOve
         <ManualSection />
       </Accordion>
 
-      {/* Legal, Consent & Native Android Alerts */}
+      {/* Legal & Consent */}
       <div style={{ marginTop:16,padding:'14px 16px',background:'var(--bg1)',border:'1.5px solid var(--border)',borderRadius:'var(--radius)' }}>
-        <div style={{ fontWeight:700,fontSize:14,color:'var(--text)',marginBottom:4 }}>Privacy, Consent &amp; Alerts</div>
+        <div style={{ fontWeight:700,fontSize:14,color:'var(--text)',marginBottom:4 }}>Privacy &amp; Consent</div>
         <div style={{ fontSize:11,fontFamily:'var(--mono)',color:'var(--text3)',marginBottom:12,lineHeight:1.5 }}>
           Read-only public market feeds · Not financial advice · Not affiliated with Delta Exchange
         </div>
@@ -1224,15 +1224,6 @@ export default function SettingsTab({ settings, set, update, reset, clearSortOve
           >
             Review Consent
           </button>
-          {typeof window !== 'undefined' && window.CoinsSniperNative?.openAlertsSettings && (
-            <button
-              type="button"
-              onClick={() => window.CoinsSniperNative.openAlertsSettings()}
-              style={{ padding:'8px 14px',borderRadius:8,border:'1px solid rgba(255,107,0,0.45)',background:'rgba(255,107,0,0.1)',color:'#ff6b00',fontSize:12,fontWeight:700,cursor:'pointer' }}
-            >
-              Background Alerts &amp; Tones
-            </button>
-          )}
         </div>
       </div>
 

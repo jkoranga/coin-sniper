@@ -11,11 +11,13 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 
 /**
- * Play-Store-friendly 15-minute background scanner using WorkManager.
- * Calls direct public HTTPS feeds via MarketApiBridge (0 Vercel dependency).
+ * Play-Store-friendly 15-minute background keep-alive & cache refresh worker.
+ *
+ * IMPORTANT: Never fires generic price-mover alerts!
+ * Alerts are strictly dispatched when an actual enabled user pattern matches
+ * via MainActivity.NativeBridge.notifyPatternSignal(...) or FCM pattern push.
  */
 class BackgroundScannerWorker(
     appContext: Context,
@@ -26,35 +28,10 @@ class BackgroundScannerWorker(
         val prefs = AlertPreferences(applicationContext)
         if (!prefs.alertsEnabled) return@withContext Result.success()
 
+        // Keep offline snapshot cache warm using direct public HTTPS feeds (0 Vercel dependency).
+        // Pattern-signal alerts are fired exclusively by real pattern matches from the pattern engine.
         val bridge = MarketApiBridge(applicationContext)
-        val cache = OfflineCacheStore(applicationContext)
-        val symbols = bridge.fetchSymbolsList()
-        if (symbols.isEmpty()) return@withContext Result.retry()
-
-        val threshold = prefs.minChangeAlertPct.toDouble()
-        val tf = prefs.activeTimeframe
-
-        // Pick top movers from direct public feed (zero clutter: max 2 alerts per run)
-        val candidates = symbols
-            .filter { it.volume >= 1_000_000.0 && abs(it.change24h) >= threshold }
-            .sortedByDescending { abs(it.change24h) }
-            .take(2)
-
-        for (coin in candidates) {
-            val isBull = coin.change24h >= 0
-            val signal = SignalRecord(
-                symbol = coin.symbol,
-                timeframe = tf,
-                pattern = if (isBull) "Momentum Breakout" else "Momentum Pullback",
-                isBull = isBull,
-                price = coin.markPrice,
-                changePct = coin.change24h,
-                timestampMillis = System.currentTimeMillis()
-            )
-            cache.recordSignal(signal)
-            AlertNotifier.postSignalAlert(applicationContext, signal)
-        }
-
+        bridge.fetchSymbolsJson(forceFresh = true)
         Result.success()
     }
 
