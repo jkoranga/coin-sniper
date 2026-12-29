@@ -1407,24 +1407,26 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
 
         {/* Right side: notify bell + lock + toggle + chevron */}
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }} onClick={e => e.stopPropagation()}>
-          {/* Per-pattern Notification gate */}
+          {/* Per-pattern Notification gate (default disabled) */}
           <button
             type="button"
-            aria-label={pattern.notifyEnabled === false ? `Enable notifications for ${pattern.name}` : `Mute notifications for ${pattern.name}`}
-            onClick={() => s('notifyEnabled', pattern.notifyEnabled === false)}
-            title={pattern.notifyEnabled === false ? 'Notifications muted — tap to enable' : 'Notifications enabled — tap to mute'}
+            aria-label={pattern.notifyEnabled === true ? `Mute notifications for ${pattern.name}` : `Enable notifications for ${pattern.name}`}
+            aria-pressed={pattern.notifyEnabled === true}
+            onClick={() => s('notifyEnabled', pattern.notifyEnabled !== true)}
+            title={pattern.notifyEnabled === true ? 'Notifications ON — tap to disable' : 'Notifications OFF (default) — tap to enable'}
             style={{
               width: 28, height: 28, borderRadius: 7,
-              border: `1px solid ${pattern.notifyEnabled === false ? 'rgba(239,68,68,0.45)' : 'rgba(255,107,0,0.55)'}`,
-              background: pattern.notifyEnabled === false ? 'rgba(239,68,68,0.1)' : 'rgba(255,107,0,0.14)',
-              color: pattern.notifyEnabled === false ? 'var(--text3)' : '#ff6b00',
+              border: `1px solid ${pattern.notifyEnabled === true ? '#ff6b00' : 'rgba(180,180,180,0.22)'}`,
+              background: pattern.notifyEnabled === true ? 'rgba(255,107,0,0.22)' : 'rgba(180,180,180,0.06)',
+              color: pattern.notifyEnabled === true ? '#ff6b00' : 'var(--text3)',
               cursor: 'pointer', fontSize: 13,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              boxShadow: pattern.notifyEnabled === false ? 'none' : '0 0 8px rgba(255,107,0,0.28)',
-              opacity: pattern.notifyEnabled === false ? 0.65 : 1,
+              boxShadow: pattern.notifyEnabled === true ? '0 0 10px rgba(255,107,0,0.7), 0 0 4px rgba(255,167,38,0.85)' : 'none',
+              opacity: pattern.notifyEnabled === true ? 1 : 0.35,
+              filter: pattern.notifyEnabled === true ? 'none' : 'grayscale(1)',
               transition: 'all .2s',
             }}
-          >{pattern.notifyEnabled === false ? '🔕' : '🔔'}</button>
+          >{pattern.notifyEnabled === true ? '🔔' : '🔕'}</button>
 
           {/* Lock */}
           <button

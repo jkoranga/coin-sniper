@@ -26,7 +26,7 @@ async function sendBackgroundSettings(firebaseUser, settings) {
   try {
     const idToken = await firebaseUser.getIdToken()
     const patterns = (settings.customPatterns || [])
-      .filter(pattern => pattern.enabled === true && pattern.notifyEnabled !== false)
+      .filter(pattern => pattern.enabled === true && pattern.notifyEnabled === true)
       .map(pattern => ({
         ...pattern,
         notifyEnabled: true,

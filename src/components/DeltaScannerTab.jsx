@@ -918,7 +918,7 @@ export default function DeltaScannerTab({
   function canNotifyPattern(patternId, side, tf) {
     return canPublishPattern(patternId, side, tf) &&
       (settingsRef.current.customPatterns || []).some(pattern =>
-        pattern.id === patternId && pattern.notifyEnabled !== false
+        pattern.id === patternId && pattern.notifyEnabled === true
       )
   }
   useEffect(() => { saveDeltaResults(timeframe, alerts) }, [timeframe, alerts])

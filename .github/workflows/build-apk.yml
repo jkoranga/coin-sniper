@@ -140,9 +140,9 @@ jobs:
             TITLE="Coins Sniper Android (${TAG})"
           else
             TAG="android-latest"
-            TITLE="Coins Sniper Android v2.3.0 (Back Nav & Default Muted)"
+            TITLE="Coins Sniper Android v2.4.0 (Bell Glow & Default Off)"
           fi
-          NOTES="Coins Sniper Android v2.3.0 (com.jkoranga.coinsniper, targetSdk 36). New patterns now default to notifications disabled (notifyEnabled: false), and pressing Android Back inside the pattern chart modal cleanly closes the chart and returns to the pattern results list."
+          NOTES="Coins Sniper Android v2.4.0 (com.jkoranga.coinsniper, targetSdk 36). Per-pattern notification bell now defaults to OFF for all patterns (requires explicit notifyEnabled === true), renders faded/grayscale when disabled, and glows orange when enabled."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-debug.apk CoinsSniper-playstore.aab --clobber
           else

@@ -91,7 +91,7 @@ function activePatternsFor(config, tf) {
   const mode = config.scanModeByTf?.[tf] || "all";
   return (config.patterns || []).filter(pattern =>
     pattern.enabled === true &&
-    pattern.notifyEnabled !== false &&
+    pattern.notifyEnabled === true &&
     Array.isArray(pattern.tfs) &&
     pattern.tfs.includes(tf) &&
     Array.isArray(pattern.conditions) &&
@@ -282,7 +282,7 @@ async function handleSync(request, env) {
 
   const patterns = Array.isArray(payload.patterns) ? payload.patterns : [];
   const safePatterns = patterns
-    .filter(p => p && p.enabled === true && p.notifyEnabled !== false && typeof p.id === "string" && Array.isArray(p.tfs))
+    .filter(p => p && p.enabled === true && p.notifyEnabled === true && typeof p.id === "string" && Array.isArray(p.tfs))
     .map(p => ({
       id: p.id,
       name: String(p.name || "Pattern").slice(0, 1000),

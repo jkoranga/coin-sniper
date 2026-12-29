@@ -634,30 +634,34 @@ function PatternsModal({ open, onClose, settings, update, onGoToBuilder }) {
                           whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis'}}>
                           {isBull?'BULL':'BEAR'} · {(p.tfs||[]).join(' ') || 'no TF'} · {allConds.length} cond{allConds.length!==1?'s':''}
                           {isLocked && <span style={{color:'rgba(255,200,0,0.7)'}}> · scanning always</span>}
-                          {p.notifyEnabled === false && <span style={{color:'#ef4444'}}> · alerts muted</span>}
+                          {p.notifyEnabled === true
+                            ? <span style={{color:'#ff8c1a'}}> · alerts on</span>
+                            : <span style={{color:'var(--text3)', opacity:0.75}}> · alerts off</span>}
                         </div>
                       </div>
-                      {/* Per-pattern Notification gate */}
+                      {/* Per-pattern Notification gate (default disabled) */}
                       <button
                         type="button"
-                        aria-label={p.notifyEnabled === false ? `Enable notifications for ${p.name}` : `Mute notifications for ${p.name}`}
+                        aria-label={p.notifyEnabled === true ? `Mute notifications for ${p.name}` : `Enable notifications for ${p.name}`}
+                        aria-pressed={p.notifyEnabled === true}
                         onClick={e => {
                           e.stopPropagation()
                           update(prev => ({
-                            customPatterns:(prev.customPatterns||[]).map(x=>x.id===p.id?{...x,notifyEnabled:x.notifyEnabled===false}:x)
+                            customPatterns:(prev.customPatterns||[]).map(x=>x.id===p.id?{...x,notifyEnabled:x.notifyEnabled!==true}:x)
                           }))
                         }}
-                        title={p.notifyEnabled === false ? 'Notifications muted — tap to enable' : 'Notifications enabled — tap to mute'}
+                        title={p.notifyEnabled === true ? 'Notifications ON — tap to disable' : 'Notifications OFF (default) — tap to enable'}
                         style={{
                           width:30, height:22, borderRadius:7, cursor:'pointer', flexShrink:0,
                           display:'flex', alignItems:'center', justifyContent:'center',
-                          background: p.notifyEnabled === false ? 'rgba(239,68,68,0.1)' : 'rgba(255,107,0,0.15)',
-                          border: `1.5px solid ${p.notifyEnabled === false ? 'rgba(239,68,68,0.45)' : 'rgba(255,107,0,0.6)'}`,
+                          background: p.notifyEnabled === true ? 'rgba(255,107,0,0.22)' : 'rgba(180,180,180,0.06)',
+                          border: `1.5px solid ${p.notifyEnabled === true ? '#ff6b00' : 'rgba(180,180,180,0.22)'}`,
                           fontSize:12, lineHeight:1, transition:'all .2s',
-                          opacity: p.notifyEnabled === false ? 0.65 : 1,
-                          boxShadow: p.notifyEnabled === false ? 'none' : '0 0 7px rgba(255,107,0,0.28)',
+                          opacity: p.notifyEnabled === true ? 1 : 0.35,
+                          filter: p.notifyEnabled === true ? 'none' : 'grayscale(1)',
+                          boxShadow: p.notifyEnabled === true ? '0 0 10px rgba(255,107,0,0.7), 0 0 4px rgba(255,167,38,0.85)' : 'none',
                         }}
-                      >{p.notifyEnabled === false ? '🔕' : '🔔'}</button>
+                      >{p.notifyEnabled === true ? '🔔' : '🔕'}</button>
                       {/* Lock/Unlock toggle */}
                       <div onClick={e => {
                           e.stopPropagation()
