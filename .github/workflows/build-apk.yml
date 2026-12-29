@@ -140,9 +140,9 @@ jobs:
             TITLE="Coins Sniper Android (${TAG})"
           else
             TAG="android-latest"
-            TITLE="Coins Sniper Android v2.1.0 (Single Header · Pattern Alerts)"
+            TITLE="Coins Sniper Android v2.2.0 (Per-Pattern Alert Gate)"
           fi
-          NOTES="Coins Sniper Android v2.1.0 (com.jkoranga.coinsniper, targetSdk 36). Removed duplicate native top bar (single header), pattern-signal-only alerts, 3 distinct Alert option cards (Sound & Tone, Telegram, Web Push), Background Service Notification Enable/Disable button inside Settings -> Alerts & Notifications, and native Web Push bridge."
+          NOTES="Coins Sniper Android v2.2.0 (com.jkoranga.coinsniper, targetSdk 36). Added per-pattern notification enable/disable bell toggle next to the lock button in both Pattern Builder and Patterns drawer. Muted patterns still scan and display results, but never trigger Web Push, Android native, Telegram, or background worker notifications."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-debug.apk CoinsSniper-playstore.aab --clobber
           else

@@ -914,6 +914,13 @@ export default function DeltaScannerTab({
         pattern.conditions?.some(condition => condition.enabled && validateConditionConfig(condition).valid && !condition.mirrorReviewReason)
       )
   }
+
+  function canNotifyPattern(patternId, side, tf) {
+    return canPublishPattern(patternId, side, tf) &&
+      (settingsRef.current.customPatterns || []).some(pattern =>
+        pattern.id === patternId && pattern.notifyEnabled !== false
+      )
+  }
   useEffect(() => { saveDeltaResults(timeframe, alerts) }, [timeframe, alerts])
 
   // Clear results across all mounted timeframe tabs without stopping scanners.
@@ -1280,11 +1287,11 @@ export default function DeltaScannerTab({
             })
 
             // Notification cooldown is independent: refresh the row every scan,
-            // but only send Telegram after the configured dedup interval.
+            // but only pass notifications when the pattern's notification gate is enabled.
             const notifyCfg = settingsRef.current
-            if ((notifyCfg.webPushOn || (notifyCfg.tgOn && notifyCfg.tgToken && notifyCfg.tgChatId)) && !isDupe(sym, sc.id, sc.side)) {
+            if (canNotifyPattern(sc.id, sc.side, timeframe) && (notifyCfg.webPushOn || (notifyCfg.tgOn && notifyCfg.tgToken && notifyCfg.tgChatId)) && !isDupe(sym, sc.id, sc.side)) {
               newAlerts.push(a)
-              if (notifyCfg.webPushOn) showLocalScannerNotification(a, () => settingsRef.current.webPushOn && canPublishPattern(a.scannerId, a.side, a.timeframe)).catch(error => console.warn('[CoinSniper] Local notification failed:', error.message))
+              if (notifyCfg.webPushOn) showLocalScannerNotification(a, () => settingsRef.current.webPushOn && canNotifyPattern(a.scannerId, a.side, a.timeframe)).catch(error => console.warn('[CoinSniper] Local notification failed:', error.message))
             }
             historyAddAlerts([a])
           }
@@ -1316,7 +1323,7 @@ export default function DeltaScannerTab({
     // Telegram notifications
     const tgCfg = settingsRef.current
     if (newAlerts.length > 0 && tgCfg.tgOn && tgCfg.tgToken && tgCfg.tgChatId) {
-      for (const a of newAlerts.filter(a => canPublishPattern(a.scannerId, a.side, a.timeframe)).slice(0, 5)) {
+      for (const a of newAlerts.filter(a => canNotifyPattern(a.scannerId, a.side, a.timeframe)).slice(0, 5)) {
         sendTelegram(tgCfg.tgToken, tgCfg.tgChatId, buildTelegramMsg(a)).catch(() => {})
       }
     }

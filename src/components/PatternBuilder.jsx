@@ -1405,8 +1405,27 @@ function PatternEditor({ pattern: rawPattern, onChange, onDelete, onMirrorPatter
           </div>
         </div>
 
-        {/* Right side: lock + toggle + chevron */}
+        {/* Right side: notify bell + lock + toggle + chevron */}
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }} onClick={e => e.stopPropagation()}>
+          {/* Per-pattern Notification gate */}
+          <button
+            type="button"
+            aria-label={pattern.notifyEnabled === false ? `Enable notifications for ${pattern.name}` : `Mute notifications for ${pattern.name}`}
+            onClick={() => s('notifyEnabled', pattern.notifyEnabled === false)}
+            title={pattern.notifyEnabled === false ? 'Notifications muted — tap to enable' : 'Notifications enabled — tap to mute'}
+            style={{
+              width: 28, height: 28, borderRadius: 7,
+              border: `1px solid ${pattern.notifyEnabled === false ? 'rgba(239,68,68,0.45)' : 'rgba(255,107,0,0.55)'}`,
+              background: pattern.notifyEnabled === false ? 'rgba(239,68,68,0.1)' : 'rgba(255,107,0,0.14)',
+              color: pattern.notifyEnabled === false ? 'var(--text3)' : '#ff6b00',
+              cursor: 'pointer', fontSize: 13,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              boxShadow: pattern.notifyEnabled === false ? 'none' : '0 0 8px rgba(255,107,0,0.28)',
+              opacity: pattern.notifyEnabled === false ? 0.65 : 1,
+              transition: 'all .2s',
+            }}
+          >{pattern.notifyEnabled === false ? '🔕' : '🔔'}</button>
+
           {/* Lock */}
           <button
             onClick={() => pattern.locked ? setLockPopup(true) : s('locked', true)}

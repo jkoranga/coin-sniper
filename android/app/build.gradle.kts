@@ -47,8 +47,8 @@ android {
         applicationId = "com.jkoranga.coinsniper"
         minSdk = 24
         targetSdk = 36
-        versionCode = 7
-        versionName = "2.1.0"
+        versionCode = 8
+        versionName = "2.2.0"
 
         buildConfigField("String", "WEB_APP_URL", "\"$webAppUrl\"")
         buildConfigField("String", "PRIVACY_URL", "\"$privacyUrl\"")
