@@ -140,9 +140,9 @@ jobs:
             TITLE="Coins Sniper Android (${TAG})"
           else
             TAG="android-latest"
-            TITLE="Coins Sniper Android v2.2.0 (Per-Pattern Alert Gate)"
+            TITLE="Coins Sniper Android v2.3.0 (Back Nav & Default Muted)"
           fi
-          NOTES="Coins Sniper Android v2.2.0 (com.jkoranga.coinsniper, targetSdk 36). Added per-pattern notification enable/disable bell toggle next to the lock button in both Pattern Builder and Patterns drawer. Muted patterns still scan and display results, but never trigger Web Push, Android native, Telegram, or background worker notifications."
+          NOTES="Coins Sniper Android v2.3.0 (com.jkoranga.coinsniper, targetSdk 36). New patterns now default to notifications disabled (notifyEnabled: false), and pressing Android Back inside the pattern chart modal cleanly closes the chart and returns to the pattern results list."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-debug.apk CoinsSniper-playstore.aab --clobber
           else

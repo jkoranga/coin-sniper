@@ -647,7 +647,7 @@ function DetailSheet({ alert: a, onClose, onSwipe, listedAlerts, onAssetChange }
               <TvIcon symbol={a.symbol} timeframe={a.timeframe} sz={30}/>
               <ScreenshotButton cardRef={cardRef} alert={a} size={30} fullPanel />
               <button type="button" className="result-card-close" data-html2canvas-ignore="true"
-                onClick={onClose} aria-label="Close details">×</button>
+                data-chart-close="true" onClick={onClose} aria-label="Close details">×</button>
             </div>
           </div>
 

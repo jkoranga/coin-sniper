@@ -156,10 +156,17 @@ class MainActivity : AppCompatActivity() {
                     if (authWebView?.canGoBack() == true) authWebView?.goBack() else closeAuthDialog()
                     return
                 }
-                // Let WebView close open chart/modal first so Back returns cleanly to Home
+                // Close open chart/signal details or any modal first so Back returns cleanly to the pattern list
                 if (webViewInitialized) {
                     binding.webView.evaluateJavascript(
-                        "(function(){var c=document.querySelector('[aria-label=\"Close\"], .modal-close, [data-chart-close]'); if(c){c.click(); return 'closed';} if(window.history.length>1){window.history.back(); return 'back';} return 'none';})()"
+                        "(function(){" +
+                            "var sel='[data-chart-close], .signal-detail-screen .result-card-close, [aria-label=\"Close details\"], [aria-label=\"Close\"], [aria-label^=\"Close \"], .modal-close, .result-card-close';" +
+                            "var list=document.querySelectorAll(sel);" +
+                            "for(var i=list.length-1;i>=0;i--){" +
+                            "  var el=list[i]; if(el.offsetParent!==null){ el.click(); return 'closed'; }" +
+                            "}" +
+                            "return 'none';" +
+                            "})()"
                     ) { result ->
                         val res = result?.trim('"') ?: "none"
                         if (res == "none") {

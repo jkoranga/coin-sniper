@@ -160,7 +160,7 @@ export function blankPattern() {
     name: 'My Pattern', side: 'bull', icon: '⭐',
     tfs: ['15m','1h'],
     conditions: [blankCond()],
-    enabled: true, createdAt: Date.now(),
+    enabled: true, notifyEnabled: false, createdAt: Date.now(),
   }
 }
 
