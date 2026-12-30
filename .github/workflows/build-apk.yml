@@ -140,9 +140,9 @@ jobs:
             TITLE="Coins Sniper Android (${TAG})"
           else
             TAG="android-latest"
-            TITLE="Coins Sniper Android v2.4.1 (Bolder Bell Icon)"
+            TITLE="Coins Sniper Android v2.5.0 (On-Device Push · Zero Cloudflare)"
           fi
-          NOTES="Coins Sniper Android v2.4.1 (com.jkoranga.coinsniper, targetSdk 36). Increased visibility, border contrast, and brightness of the disabled per-pattern notification bell icon (default OFF) while keeping the glowing orange ON state."
+          NOTES="Coins Sniper Android v2.5.0 (com.jkoranga.coinsniper, targetSdk 36). Removed Cloudflare worker alerting completely. Added real on-device Kotlin indicator & pattern evaluator (EMA, Wilder RSI 14, DMI/ADX 14) powering both 15-min WorkManager and 15s Foreground Service alerts strictly for patterns with the glowing bell enabled. Upgraded notifications to emerald/crimson gradient cards focused on Pattern Name, Asset, Timeframe, and Change %."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-debug.apk CoinsSniper-playstore.aab --clobber
           else

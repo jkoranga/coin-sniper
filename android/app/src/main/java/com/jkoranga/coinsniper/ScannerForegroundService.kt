@@ -17,13 +17,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Optional user-toggled Foreground Service (type=dataSync) with:
+ * User-toggled 15s Foreground Service (type=dataSync) with:
  * - Silent ongoing notification + Stop action button
- * - Android 15/16 onTimeout(startId, fgsType) handling for dataSync quota limits
- * - Direct public HTTPS cache sync (0 Vercel dependency)
- *
- * IMPORTANT: Never fires generic price-mover alerts!
- * Alerts are strictly dispatched when an actual enabled user pattern matches.
+ * - Android 15/16 onTimeout(startId, fgsType) fallback to WorkManager
+ * - Real on-device pattern evaluation (enabled == true && notifyEnabled == true)
+ * - Zero Cloudflare / zero Vercel dependency
  */
 class ScannerForegroundService : Service() {
 
@@ -42,7 +40,7 @@ class ScannerForegroundService : Service() {
         AlertNotifier.ensureChannels(this)
         val notification = AlertNotifier.buildSilentForegroundNotification(
             this,
-            "Active · Waiting for matched pattern signals"
+            "Scanning enabled alert patterns every 15s…"
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
@@ -56,12 +54,9 @@ class ScannerForegroundService : Service() {
 
         if (scanJob?.isActive != true) {
             scanJob = scope.launch {
-                val bridge = MarketApiBridge(applicationContext)
                 val prefs = AlertPreferences(applicationContext)
-
                 while (isActive && prefs.alertsEnabled) {
-                    // Refresh public symbol snapshot cache; alerts only fire from matched patterns
-                    bridge.fetchSymbolsJson(forceFresh = true)
+                    BackgroundPatternRunner.runCycle(applicationContext)
                     delay(15_000L)
                 }
                 stopSelfCleanly()
@@ -71,10 +66,6 @@ class ScannerForegroundService : Service() {
         return START_NOT_STICKY
     }
 
-    /**
-     * Mandatory Android 15/16 (API 35/36) timeout handler for dataSync foreground services.
-     * Gracefully falls back to WorkManager 15-min background scheduling.
-     */
     override fun onTimeout(startId: Int, fgsType: Int) {
         BackgroundScannerWorker.schedule(applicationContext)
         stopSelfCleanly()

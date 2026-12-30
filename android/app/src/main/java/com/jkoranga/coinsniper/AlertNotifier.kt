@@ -13,6 +13,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -20,14 +21,13 @@ import java.util.Locale
 
 object AlertNotifier {
 
-    private val COLOR_BULL = Color.parseColor("#22C55E")
+    private val COLOR_BULL = Color.parseColor("#10B981")
     private val COLOR_BEAR = Color.parseColor("#EF4444")
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        // Silent ongoing Foreground Service channel
         val fgsChannel = NotificationChannel(
             AppConfig.CHANNEL_FGS,
             context.getString(R.string.fgs_channel_name),
@@ -127,9 +127,35 @@ object AlertNotifier {
         )
     }
 
+    private fun buildPatternRemoteViews(
+        context: Context,
+        layoutRes: Int,
+        signal: SignalRecord
+    ): RemoteViews {
+        val isBull = signal.isBull
+        val pctText = String.format(Locale.US, "%+.2f%%", signal.changePct)
+        val dirText = if (isBull) "▲ UP" else "▼ DOWN"
+        val bgRes = if (isBull) R.drawable.bg_notif_up else R.drawable.bg_notif_down
+        val badgeRes = if (isBull) R.drawable.bg_notif_badge_up else R.drawable.bg_notif_badge_down
+        val pctColor = if (isBull) Color.parseColor("#A7F3D0") else Color.parseColor("#FECACA")
+        val patternColor = if (isBull) Color.parseColor("#F0FDF4") else Color.parseColor("#FEF2F2")
+
+        return RemoteViews(context.packageName, layoutRes).apply {
+            setInt(R.id.notifRoot, "setBackgroundResource", bgRes)
+            setInt(R.id.tvNotifDir, "setBackgroundResource", badgeRes)
+            setTextViewText(R.id.tvNotifDir, dirText)
+            setTextViewText(R.id.tvNotifAsset, signal.symbol)
+            setTextViewText(R.id.tvNotifTf, signal.timeframe)
+            setTextViewText(R.id.tvNotifChange, pctText)
+            setTextColor(R.id.tvNotifChange, pctColor)
+            setTextViewText(R.id.tvNotifPattern, signal.pattern)
+            setTextColor(R.id.tvNotifPattern, patternColor)
+        }
+    }
+
     /**
-     * Posts a clean, zero-clutter colored UP (green) / DOWN (red) alert card.
-     * Tapping opens the matched coin's live chart directly inside MainActivity.
+     * Posts a color-graded emerald (UP) / crimson (DOWN) notification focused strictly on:
+     * Pattern Name, Asset Name, Timeframe, and Change %.
      */
     fun postSignalAlert(context: Context, signal: SignalRecord): Boolean {
         if (!hasNotificationPermission(context)) return false
@@ -137,27 +163,30 @@ object AlertNotifier {
         val prefs = AlertPreferences(context)
         val channelId = ensureAlertChannel(context, nm, prefs.alertTone, prefs.getCustomUriOrNull())
 
-        val directionLabel = if (signal.isBull) "▲ UP" else "▼ DOWN"
-        val color = if (signal.isBull) COLOR_BULL else COLOR_BEAR
-        val priceText = if (signal.price > 0) String.format(Locale.US, " · $%.4f", signal.price).trimEnd('0').trimEnd('.') else ""
+        val dirLabel = if (signal.isBull) "▲ UP" else "▼ DOWN"
         val pctText = String.format(Locale.US, "%+.2f%%", signal.changePct)
+        val fallbackTitle = "$dirLabel · ${signal.symbol} (${signal.timeframe})  $pctText"
+        val fallbackBody = signal.pattern
 
-        val title = "$directionLabel · ${signal.symbol} (${signal.timeframe})"
-        val body = "${signal.pattern} · $pctText$priceText"
+        val collapsedView = buildPatternRemoteViews(context, R.layout.notification_pattern_collapsed, signal)
+        val expandedView = buildPatternRemoteViews(context, R.layout.notification_pattern_expanded, signal)
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_coinsniper)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setColor(color)
-            .setColorized(true)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$body\nTap to open live chart."))
+            .setContentTitle(fallbackTitle)
+            .setContentText(fallbackBody)
+            .setColor(if (signal.isBull) COLOR_BULL else COLOR_BEAR)
+            .setCustomContentView(collapsedView)
+            .setCustomBigContentView(expandedView)
+            .setCustomHeadsUpContentView(collapsedView)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setPriority(if (prefs.alertTone == AlertTone.SILENT) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(buildChartDeepLinkIntent(context, signal.symbol, signal.timeframe, signal.pattern))
             .build()
 
-        val id = (signal.symbol + signal.timeframe).hashCode() and 0x7FFFFFFF
+        val id = (signal.symbol + signal.timeframe + signal.pattern).hashCode() and 0x7FFFFFFF
         nm.notify(id, notification)
         return true
     }
@@ -185,7 +214,7 @@ object AlertNotifier {
 
         return NotificationCompat.Builder(context, AppConfig.CHANNEL_FGS)
             .setSmallIcon(R.drawable.ic_stat_coinsniper)
-            .setContentTitle("Coins Sniper · Live Scanner")
+            .setContentTitle("Coins Sniper · Background Pattern Alerts")
             .setContentText(statusText)
             .setOngoing(true)
             .setSilent(true)

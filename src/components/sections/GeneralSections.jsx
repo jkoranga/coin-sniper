@@ -2,7 +2,6 @@ import React, { useState } from 'react'
 import { SectionHeader, Toggle, SettingRow, SectionCard, PillGroup } from '../UI'
 import { sendTelegram } from '../../utils/scanner'
 import { registerWebPush, sendWebPushTest } from '../../utils/webPush'
-import { syncBackgroundScanner } from '../../utils/backgroundScannerSync'
 
 // ── Appearance ────────────────────────────────────────────────────────────────
 export function AppearanceSection({ cfg, set }) {
@@ -167,8 +166,8 @@ export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
     try {
       update?.(patch)
       if (user && saveNowWithPatch) {
-        const [saved, synced] = await Promise.all([saveNowWithPatch(patch), syncBackgroundScanner(user, { ...cfg, ...patch })])
-        if (!saved || !synced) throw new Error('Notification settings sync failed. Please retry; background alerts may still be active.')
+        const saved = await saveNowWithPatch(patch)
+        if (!saved) throw new Error('Could not save notification settings to your account. Please retry.')
       }
     } finally { setNotificationSync(false) }
   }
@@ -306,11 +305,11 @@ export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
         )}
       </div>
 
-      {/* Option 3: Web Push / Pattern Signal Alert */}
+      {/* Option 3: Android / Web Push Alert */}
       <div style={cardStyle}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>3. Web Push Alert</span>
+            <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>3. Push Alert</span>
             <span style={badgeStyle}>ALERT</span>
           </div>
           <Toggle
@@ -323,17 +322,18 @@ export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
                   const token = await registerWebPush()
                   patch = { pushToken: token, webPushOn: true }
                 } else {
+                  if (nativeBridge?.setBackgroundAlertsEnabled) nativeBridge.setBackgroundAlertsEnabled(false)
                   patch = { webPushOn: false }
                 }
                 await applyNotificationPatch(patch)
               } catch (error) {
-                window.alert(error?.message || 'Could not update Web Push settings.')
+                window.alert(error?.message || 'Could not update Push Alert settings.')
               }
             }}
           />
         </div>
         <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', marginBottom: 8 }}>
-          {cfg.webPushOn ? 'Enabled · Fires strictly for matched pattern signals' : 'Receive UP/DOWN pattern alerts on this device'}
+          {cfg.webPushOn ? 'Enabled · On-device pattern alerts (Pattern, Asset, TF, Change %)' : 'Enable colored UP/DOWN alerts for matched patterns (🔔 ON)'}
         </div>
         <button
           type="button"
@@ -347,7 +347,7 @@ export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
             opacity: !cfg.webPushOn ? 0.55 : 1,
           }}
         >
-          {!cfg.webPushOn ? 'TURN ON WEB PUSH FIRST' : pushTestStatus === 'sending' ? 'SENDING TEST ALERT…' : pushTestStatus === 'ok' ? '✓ TEST ALERT SENT' : pushTestStatus === 'fail' ? '✗ TRY AGAIN' : 'TEST PATTERN ALERT'}
+          {!cfg.webPushOn ? 'TURN ON PUSH ALERT FIRST' : pushTestStatus === 'sending' ? 'SENDING TEST ALERT…' : pushTestStatus === 'ok' ? '✓ TEST ALERT SENT' : pushTestStatus === 'fail' ? '✗ TRY AGAIN' : 'SEND TEST PATTERN ALERT'}
         </button>
       </div>
 

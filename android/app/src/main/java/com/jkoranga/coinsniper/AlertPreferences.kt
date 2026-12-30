@@ -64,6 +64,10 @@ class AlertPreferences(context: Context) {
         get() = prefs.getFloat(KEY_MIN_CHANGE_PCT, 5.0f)
         set(value) = prefs.edit().putFloat(KEY_MIN_CHANGE_PCT, value.coerceAtLeast(1.0f)).apply()
 
+    var syncedPatternsJson: String
+        get() = prefs.getString(KEY_SYNCED_PATTERNS, "[]") ?: "[]"
+        set(value) = prefs.edit().putString(KEY_SYNCED_PATTERNS, value).apply()
+
     fun getCustomUriOrNull(): Uri? = customToneUri?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
 
     companion object {
@@ -79,5 +83,6 @@ class AlertPreferences(context: Context) {
         private const val KEY_CUSTOM_TONE_TITLE = "custom_tone_title"
         private const val KEY_ACTIVE_TF = "active_tf"
         private const val KEY_MIN_CHANGE_PCT = "min_change_pct"
+        private const val KEY_SYNCED_PATTERNS = "synced_alert_patterns_json"
     }
 }

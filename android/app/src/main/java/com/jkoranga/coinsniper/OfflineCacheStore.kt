@@ -123,6 +123,14 @@ class OfflineCacheStore(context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    fun canFireAndMarkAlert(key: String, cooldownMs: Long = 10 * 60_000L): Boolean {
+        val now = System.currentTimeMillis()
+        val last = prefs.getLong("alert_cd_${sanitizeKey(key)}", 0L)
+        if (now - last < cooldownMs) return false
+        prefs.edit().putLong("alert_cd_${sanitizeKey(key)}", now).apply()
+        return true
+    }
+
     companion object {
         private const val PREFS_NAME = "cs_offline_cache_meta"
         private const val SYMBOLS_FILE = "delta_symbols.json"

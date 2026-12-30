@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { saveSettingsToCloud, loadSettingsFromCloud, savePatternBinToCloud, loadPatternBinFromCloud, saveScanSettings, loadScanSettingsFromCloud, subscribeScanSettings, isScanField } from '../firebase.js'
-import { syncBackgroundScanner } from '../utils/backgroundScannerSync.js'
 
 const STORAGE_KEY = 'cfa_settings_v4'
 
@@ -141,21 +140,29 @@ export function useSettings(firebaseUser) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)) } catch {}
   }, [settings])
 
-  const lastBackgroundPatterns = useRef(null)
-
-  // Keep the Cloudflare background scanner aligned with the app's saved settings.
-  // Telegram credentials are sent over HTTPS and encrypted inside the Worker before KV storage.
+  // Sync enabled alert patterns (notifyEnabled === true) directly to the native Android scanner.
+  // Zero Cloudflare / server dependency — runs 100% locally on device.
   useEffect(() => {
-    if (!firebaseUser || !cloudSynced) return
-    const patternsChanged = lastBackgroundPatterns.current !== settings.customPatterns
-    lastBackgroundPatterns.current = settings.customPatterns
-    if (patternsChanged) {
-      syncBackgroundScanner(firebaseUser, settings)
-      return
+    const bridge = typeof window !== 'undefined' ? window.CoinsSniperNative : null
+    if (!bridge?.syncPatternsForAlerts) return
+    const alertPatterns = (settings.customPatterns || [])
+      .filter(pattern => pattern?.enabled === true && pattern?.notifyEnabled === true)
+      .map(pattern => ({
+        id: pattern.id,
+        name: pattern.name || 'Pattern',
+        side: pattern.side === 'bear' ? 'bear' : 'bull',
+        tfs: Array.isArray(pattern.tfs) ? pattern.tfs : [],
+        enabled: true,
+        notifyEnabled: true,
+        conditions: (pattern.conditions || []).filter(c => c && c.enabled !== false),
+      }))
+      .filter(pattern => pattern.tfs.length > 0 && pattern.conditions.length > 0)
+    try {
+      bridge.syncPatternsForAlerts(JSON.stringify(alertPatterns))
+    } catch (err) {
+      console.warn('[CoinSniper] Android pattern sync failed:', err?.message || err)
     }
-    const timer = setTimeout(() => syncBackgroundScanner(firebaseUser, settings), 1200)
-    return () => clearTimeout(timer)
-  }, [firebaseUser, cloudSynced, settings])
+  }, [settings.customPatterns])
 
   // ── Direct cloud save (no debounce) ───────────────────────
   const saveNow = useCallback(async (overrideSettings) => {

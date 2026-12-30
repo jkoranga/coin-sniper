@@ -13,11 +13,9 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
- * Play-Store-friendly 15-minute background keep-alive & cache refresh worker.
- *
- * IMPORTANT: Never fires generic price-mover alerts!
- * Alerts are strictly dispatched when an actual enabled user pattern matches
- * via MainActivity.NativeBridge.notifyPatternSignal(...) or FCM pattern push.
+ * 15-minute battery-saver background pattern scanner using WorkManager.
+ * Evaluates real user patterns (enabled == true && notifyEnabled == true) on-device.
+ * Zero Cloudflare / zero Vercel dependency.
  */
 class BackgroundScannerWorker(
     appContext: Context,
@@ -28,10 +26,7 @@ class BackgroundScannerWorker(
         val prefs = AlertPreferences(applicationContext)
         if (!prefs.alertsEnabled) return@withContext Result.success()
 
-        // Keep offline snapshot cache warm using direct public HTTPS feeds (0 Vercel dependency).
-        // Pattern-signal alerts are fired exclusively by real pattern matches from the pattern engine.
-        val bridge = MarketApiBridge(applicationContext)
-        bridge.fetchSymbolsJson(forceFresh = true)
+        BackgroundPatternRunner.runCycle(applicationContext)
         Result.success()
     }
 

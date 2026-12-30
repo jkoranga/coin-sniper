@@ -1035,6 +1035,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun syncPatternsForAlerts(json: String) {
+            alertPrefs.syncedPatternsJson = json
+        }
+
+        @JavascriptInterface
+        fun getSyncedPatternCount(): Int = PatternEvaluator.parsePatterns(alertPrefs.syncedPatternsJson).size
+
+        @JavascriptInterface
         fun getNotificationPermissionState(): Boolean = AlertNotifier.hasNotificationPermission(this@MainActivity)
 
         @JavascriptInterface
