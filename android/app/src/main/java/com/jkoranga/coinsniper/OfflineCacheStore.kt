@@ -39,17 +39,19 @@ class OfflineCacheStore(context: Context) {
 
     fun saveSymbolsSnapshot(json: String) {
         val now = System.currentTimeMillis()
-        runCatching {
-            File(cacheDir, SYMBOLS_FILE).writeText(json, Charsets.UTF_8)
-            prefs.edit().putLong(KEY_SYMBOLS_TS, now).apply()
+        synchronized(FILE_LOCK) {
+            runCatching {
+                writeAtomically(File(cacheDir, SYMBOLS_FILE), json)
+                prefs.edit().putLong(KEY_SYMBOLS_TS, now).apply()
+            }
         }
     }
 
-    fun getSymbolsSnapshot(): CachedSnapshot? {
+    fun getSymbolsSnapshot(): CachedSnapshot? = synchronized(FILE_LOCK) {
         val file = File(cacheDir, SYMBOLS_FILE)
         val ts = prefs.getLong(KEY_SYMBOLS_TS, 0L)
-        if (!file.exists() || ts <= 0L) return null
-        return runCatching {
+        if (!file.exists() || ts <= 0L) return@synchronized null
+        runCatching {
             CachedSnapshot(file.readText(Charsets.UTF_8), ts)
         }.getOrNull()
     }
@@ -64,44 +66,51 @@ class OfflineCacheStore(context: Context) {
 
     fun saveCandlesSnapshot(symbol: String, resolution: String, json: String) {
         val safeKey = sanitizeKey("${symbol}_${resolution}")
-        runCatching {
-            File(cacheDir, "candles_$safeKey.json").writeText(json, Charsets.UTF_8)
-            prefs.edit().putLong("candles_ts_$safeKey", System.currentTimeMillis()).apply()
+        val now = System.currentTimeMillis()
+        synchronized(FILE_LOCK) {
+            runCatching {
+                writeAtomically(File(cacheDir, "candles_$safeKey.json"), json)
+                prefs.edit().putLong("candles_ts_$safeKey", now).apply()
+            }
         }
     }
 
     fun getCandlesSnapshot(symbol: String, resolution: String): CachedSnapshot? {
         val safeKey = sanitizeKey("${symbol}_${resolution}")
-        val file = File(cacheDir, "candles_$safeKey.json")
-        val ts = prefs.getLong("candles_ts_$safeKey", 0L)
-        if (!file.exists() || ts <= 0L) return null
-        return runCatching {
-            CachedSnapshot(file.readText(Charsets.UTF_8), ts)
-        }.getOrNull()
+        return synchronized(FILE_LOCK) {
+            val file = File(cacheDir, "candles_$safeKey.json")
+            val ts = prefs.getLong("candles_ts_$safeKey", 0L)
+            if (!file.exists() || ts <= 0L) return@synchronized null
+            runCatching {
+                CachedSnapshot(file.readText(Charsets.UTF_8), ts)
+            }.getOrNull()
+        }
     }
 
     fun recordSignal(signal: SignalRecord) {
-        val existing = getRecentSignals().toMutableList()
-        existing.removeAll { it.symbol == signal.symbol && it.timeframe == signal.timeframe && it.pattern == signal.pattern }
-        existing.add(0, signal)
-        val trimmed = existing.take(30)
-        val arr = JSONArray()
-        for (item in trimmed) {
-            arr.put(JSONObject().apply {
-                put("symbol", item.symbol)
-                put("timeframe", item.timeframe)
-                put("pattern", item.pattern)
-                put("isBull", item.isBull)
-                put("price", item.price)
-                put("changePct", item.changePct)
-                put("timestampMillis", item.timestampMillis)
-            })
+        synchronized(PREFS_LOCK) {
+            val existing = getRecentSignals().toMutableList()
+            existing.removeAll { it.symbol == signal.symbol && it.timeframe == signal.timeframe && it.pattern == signal.pattern }
+            existing.add(0, signal)
+            val trimmed = existing.take(30)
+            val arr = JSONArray()
+            for (item in trimmed) {
+                arr.put(JSONObject().apply {
+                    put("symbol", item.symbol)
+                    put("timeframe", item.timeframe)
+                    put("pattern", item.pattern)
+                    put("isBull", item.isBull)
+                    put("price", item.price)
+                    put("changePct", item.changePct)
+                    put("timestampMillis", item.timestampMillis)
+                })
+            }
+            prefs.edit().putString(KEY_RECENT_SIGNALS, arr.toString()).apply()
         }
-        prefs.edit().putString(KEY_RECENT_SIGNALS, arr.toString()).apply()
     }
 
     fun getRecentSignals(): List<SignalRecord> {
-        val raw = prefs.getString(KEY_RECENT_SIGNALS, null) ?: return emptyList()
+        val raw = synchronized(PREFS_LOCK) { prefs.getString(KEY_RECENT_SIGNALS, null) } ?: return emptyList()
         return runCatching {
             val arr = JSONArray(raw)
             buildList {
@@ -123,12 +132,22 @@ class OfflineCacheStore(context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    fun canFireAndMarkAlert(key: String, cooldownMs: Long = 10 * 60_000L): Boolean {
+    fun canFireAndMarkAlert(key: String, cooldownMs: Long = 10 * 60_000L): Boolean = synchronized(PREFS_LOCK) {
         val now = System.currentTimeMillis()
-        val last = prefs.getLong("alert_cd_${sanitizeKey(key)}", 0L)
-        if (now - last < cooldownMs) return false
-        prefs.edit().putLong("alert_cd_${sanitizeKey(key)}", now).apply()
-        return true
+        val cdKey = "alert_cd_${sanitizeKey(key)}"
+        val last = prefs.getLong(cdKey, 0L)
+        if (now - last < cooldownMs) return@synchronized false
+        prefs.edit().putLong(cdKey, now).apply()
+        true
+    }
+
+    private fun writeAtomically(target: File, content: String) {
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            target.writeText(content, Charsets.UTF_8)
+            tmp.delete()
+        }
     }
 
     companion object {
@@ -136,6 +155,8 @@ class OfflineCacheStore(context: Context) {
         private const val SYMBOLS_FILE = "delta_symbols.json"
         private const val KEY_SYMBOLS_TS = "symbols_ts"
         private const val KEY_RECENT_SIGNALS = "recent_signals"
+        private val FILE_LOCK = Any()
+        private val PREFS_LOCK = Any()
 
         fun sanitizeKey(raw: String): String =
             raw.uppercase(Locale.US).replace(Regex("[^A-Z0-9_-]"), "_")

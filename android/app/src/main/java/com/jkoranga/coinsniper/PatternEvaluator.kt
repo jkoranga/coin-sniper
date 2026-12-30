@@ -196,7 +196,23 @@ object PatternEvaluator {
         }.filter { it.time > 0L && it.close.isFinite() }
     }.getOrDefault(emptyList())
 
-    fun matches(pattern: PatternDef, candles: List<Candle>): Boolean {
+    fun extractHtfTimeframes(pattern: PatternDef): Set<String> = buildSet {
+        for (c in pattern.conditions) {
+            if (!c.optBoolean("enabled", true)) continue
+            val htf = c.optString("htfTf", "").trim()
+            if (htf.isNotEmpty() && htf != "null") add(htf)
+        }
+    }
+
+    fun extractHtfTimeframes(patterns: List<PatternDef>): Set<String> = buildSet {
+        for (p in patterns) addAll(extractHtfTimeframes(p))
+    }
+
+    fun matches(
+        pattern: PatternDef,
+        candles: List<Candle>,
+        htfCandles: Map<String, List<Candle>> = emptyMap()
+    ): Boolean {
         if (!pattern.enabled || !pattern.notifyEnabled || candles.size < 5) return false
         val active = pattern.conditions.filter { it.optBoolean("enabled", true) }
         if (active.isEmpty()) return false
@@ -206,9 +222,9 @@ object PatternEvaluator {
             if (triggers.size != 1) return false
             val trigger = triggers[0]
             for (c in active) {
-                if (c !== trigger && evalCond(c, candles) != true) return false
+                if (c !== trigger && evalCond(c, candles, htfCandles) != true) return false
             }
-            return evalCond(trigger, candles) == true
+            return evalCond(trigger, candles, htfCandles) == true
         }
 
         // Segment-aware AND/OR evaluation matching patternEngine.js
@@ -226,7 +242,7 @@ object PatternEvaluator {
                 members.add(active[i])
                 i++
             }
-            val segVal = evalSegment(members, candles) ?: return false
+            val segVal = evalSegment(members, candles, htfCandles) ?: return false
             val joinAfter = members.last().optString("joinNext", "AND").uppercase()
             segResults.add(segVal to joinAfter)
         }
@@ -239,19 +255,33 @@ object PatternEvaluator {
         return acc
     }
 
-    private fun evalSegment(members: List<JSONObject>, candles: List<Candle>): Boolean? {
-        var acc = evalCond(members[0], candles) ?: return null
+    private fun evalSegment(
+        members: List<JSONObject>,
+        candles: List<Candle>,
+        htfCandles: Map<String, List<Candle>>
+    ): Boolean? {
+        var acc = evalCond(members[0], candles, htfCandles) ?: return null
         for (j in 1 until members.size) {
-            val next = evalCond(members[j], candles) ?: return null
+            val next = evalCond(members[j], candles, htfCandles) ?: return null
             val join = members[j - 1].optString("joinNext", "AND").uppercase()
             acc = if (join == "OR") (acc || next) else (acc && next)
         }
         return acc
     }
 
-    private fun evalCond(cond: JSONObject, candles: List<Candle>): Boolean? {
-        // Cross-timeframe HTF rules are skipped on single-TF background checks rather than falsely matching
-        if (cond.optString("htfTf", "").let { it.isNotBlank() && it != "null" }) return null
+    private fun evalCond(
+        cond: JSONObject,
+        baseCandles: List<Candle>,
+        htfCandles: Map<String, List<Candle>>
+    ): Boolean? {
+        val htfTf = cond.optString("htfTf", "").trim()
+        val candles = if (htfTf.isNotEmpty() && htfTf != "null") {
+            val resolved = htfCandles[htfTf] ?: return null
+            if (resolved.size < 2) return null
+            resolved
+        } else {
+            baseCandles
+        }
 
         val lhsField = cond.optString("lhsField", "")
         if (lhsField.isBlank()) return null
@@ -308,6 +338,24 @@ object PatternEvaluator {
         else cond.optInt("rhsOffset", 0) + (if (cond.optBoolean("rangeCheck", false)) lhsOffset else 0)
         val rhsIdx = len - 1 + rhsOff
 
+        if (op == "crossUp" || op == "crossDown") {
+            if (lhsIdx - 1 !in candles.indices) return null
+            val curRhs = resolveRhsValue(cond, candles, rhsMode, rhsIdx, rhsField) ?: return null
+            val prevLhs = getValue(candles, lhsIdx - 1, lhsField) ?: return null
+            val prevRhs = when (rhsMode) {
+                "number" -> cond.optDouble("rhsNum", 0.0)
+                else -> {
+                    if (rhsIdx - 1 !in candles.indices) return null
+                    resolveRhsValue(cond, candles, rhsMode, rhsIdx - 1, rhsField) ?: return null
+                }
+            }
+            return if (op == "crossUp") {
+                prevLhs <= prevRhs && lhsV > curRhs
+            } else {
+                prevLhs >= prevRhs && lhsV < curRhs
+            }
+        }
+
         return when (rhsMode) {
             "number" -> compare(lhsV, op, cond.optDouble("rhsNum", 0.0))
             "mult" -> {
@@ -329,6 +377,19 @@ object PatternEvaluator {
                 compare(lhsV, op, base)
             }
         }
+    }
+
+    private fun resolveRhsValue(
+        cond: JSONObject,
+        candles: List<Candle>,
+        rhsMode: String,
+        rhsIdx: Int,
+        rhsField: String
+    ): Double? = when (rhsMode) {
+        "number" -> cond.optDouble("rhsNum", 0.0)
+        "mult" -> getValue(candles, rhsIdx, rhsField)?.let { it * cond.optDouble("rhsMult", 1.0) }
+        "pct" -> getValue(candles, rhsIdx, rhsField)?.let { it * (1.0 + cond.optDouble("rhsPct", 0.0) / 100.0) }
+        else -> getValue(candles, rhsIdx, rhsField)
     }
 
     private fun getValue(candles: List<Candle>, idx: Int, field: String): Double? {
@@ -371,6 +432,8 @@ object PatternEvaluator {
         ">=" -> ">="
         "<=" -> "<="
         "<" -> "<"
+        "crossUp" -> "crossUp"
+        "crossDown" -> "crossDown"
         else -> ">"
     }
 

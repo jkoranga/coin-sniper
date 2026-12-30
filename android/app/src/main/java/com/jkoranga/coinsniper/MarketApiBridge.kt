@@ -16,19 +16,26 @@ data class MarketSymbol(
     val change24h: Double
 )
 
+data class CandleFetchResult(
+    val status: Int,
+    val json: String,
+    val fromCache: Boolean,
+    val source: String
+)
+
 /**
  * Direct public HTTPS market data bridge — 0 Vercel / serverless dependency.
  *
  * Mirrors and upgrades api/delta-symbols.js and api/delta-candles.js locally inside
- * the Android app with timeout, retry, rate-limit safety (HTTP 429), and offline cache fallback.
+ * the Android app with timeout, retry, rate-limit circuit breaker (HTTP 429), and offline cache fallback.
  */
 class MarketApiBridge(context: Context) {
 
     private val cacheStore = OfflineCacheStore(context)
 
-    fun fetchSymbolsJson(forceFresh: Boolean = false): Pair<Int, String> {
+    fun fetchSymbolsJson(forceFresh: Boolean = false, maxAgeMs: Long = 45_000L): Pair<Int, String> {
         val cached = cacheStore.getSymbolsSnapshot()
-        if (!forceFresh && cached != null && (System.currentTimeMillis() - cached.savedAtMillis) < 45_000L) {
+        if (!forceFresh && cached != null && (System.currentTimeMillis() - cached.savedAtMillis) < maxAgeMs) {
             return 200 to cached.json
         }
 
@@ -39,11 +46,17 @@ class MarketApiBridge(context: Context) {
             "https://api.india.delta.exchange/v2/products?contract_types=perpetual_futures&states=live&page_size=500" to "delta_products"
         )
 
-        for ((url, source) in attempts) {
-            val response = httpGetWithRetry(url, timeoutMs = 8_000)
+        val now = System.currentTimeMillis()
+        val orderedAttempts = attempts.filterNot { isProviderCoolingDown(providerBucket(it.second), now) }
+            .ifEmpty { attempts }
+
+        for ((url, source) in orderedAttempts) {
+            val bucket = providerBucket(source)
+            val response = httpGetWithRetry(url, provider = bucket, connectTimeoutMs = 4_000, readTimeoutMs = 6_500)
             if (response != null) {
                 val parsed = parseSymbolsPayload(source, response)
                 if (parsed.isNotEmpty()) {
+                    recordProviderSuccess(bucket)
                     val json = JSONObject().apply {
                         put("source", source)
                         put("products", JSONArray().apply {
@@ -87,8 +100,8 @@ class MarketApiBridge(context: Context) {
         }.toString()
     }
 
-    fun fetchSymbolsList(): List<MarketSymbol> {
-        val (_, json) = fetchSymbolsJson(forceFresh = true)
+    fun fetchSymbolsList(maxAgeMs: Long = 60_000L): List<MarketSymbol> {
+        val (_, json) = fetchSymbolsJson(forceFresh = maxAgeMs <= 0L, maxAgeMs = maxAgeMs)
         return runCatching {
             val arr = JSONObject(json).optJSONArray("products") ?: return emptyList()
             buildList {
@@ -109,11 +122,31 @@ class MarketApiBridge(context: Context) {
     }
 
     fun fetchCandlesJson(symbol: String, resolution: String, limit: Int = 60): Pair<Int, String> {
+        val res = fetchCandlesWithMeta(symbol, resolution, limit, maxCacheAgeMs = 0L)
+        return res.status to res.json
+    }
+
+    /**
+     * Fetches candle data with optional TTL cache reuse and explicit live/cached status
+     * so background scanners avoid firing duplicate alerts off stale offline snapshots.
+     */
+    fun fetchCandlesWithMeta(
+        symbol: String,
+        resolution: String,
+        limit: Int = 60,
+        maxCacheAgeMs: Long = 0L
+    ): CandleFetchResult {
         val cleanSym = symbol.trim().uppercase().replace(Regex("[^A-Z0-9_-]"), "")
         val cleanLimit = limit.coerceIn(10, 500)
+        val cached = cacheStore.getCandlesSnapshot(cleanSym, resolution)
+        val nowMs = System.currentTimeMillis()
+        if (maxCacheAgeMs > 0L && cached != null && (nowMs - cached.savedAtMillis) < maxCacheAgeMs) {
+            return CandleFetchResult(200, cached.json, fromCache = true, source = "cache_ttl")
+        }
+
         val bybitIv = mapToBybitInterval(resolution)
         val binanceIv = mapToBinanceInterval(resolution)
-        val nowSec = System.currentTimeMillis() / 1000L
+        val nowSec = nowMs / 1000L
         val startSec = nowSec - (cleanLimit + 5L) * intervalSeconds(resolution)
 
         val attempts = listOf(
@@ -122,32 +155,41 @@ class MarketApiBridge(context: Context) {
             "https://api.india.delta.exchange/v2/history/candles?symbol=$cleanSym&resolution=$binanceIv&start=$startSec&end=$nowSec" to "delta"
         )
 
-        for ((url, source) in attempts) {
-            val response = httpGetWithRetry(url, timeoutMs = 6_500)
+        val orderedAttempts = attempts.filterNot { isProviderCoolingDown(it.second, nowMs) }
+            .ifEmpty { attempts }
+
+        for ((url, source) in orderedAttempts) {
+            val response = httpGetWithRetry(url, provider = source, connectTimeoutMs = 3_500, readTimeoutMs = 5_000, maxRetries = 1)
             if (response != null) {
                 val normalized = normalizeCandles(source, response)
                 if (normalized.length() >= 3) {
+                    recordProviderSuccess(source)
                     val payload = JSONObject().apply {
                         put("source", source)
                         put("result", normalized)
                     }.toString()
                     cacheStore.saveCandlesSnapshot(cleanSym, resolution, payload)
-                    return 200 to payload
+                    return CandleFetchResult(200, payload, fromCache = false, source = source)
                 }
             }
         }
 
-        val cached = cacheStore.getCandlesSnapshot(cleanSym, resolution)
         if (cached != null) {
-            return 200 to JSONObject(cached.json).apply {
+            val payload = JSONObject(cached.json).apply {
                 put("offline", true)
                 put("cachedAt", cached.savedAtMillis)
             }.toString()
+            return CandleFetchResult(200, payload, fromCache = true, source = "offline_cache")
         }
 
-        return 502 to JSONObject().apply {
-            put("error", "Public candle APIs unreachable for $cleanSym")
-        }.toString()
+        return CandleFetchResult(
+            502,
+            JSONObject().apply {
+                put("error", "Public candle APIs unreachable for $cleanSym")
+            }.toString(),
+            fromCache = false,
+            source = "error"
+        )
     }
 
     fun unsupportedKeyedEndpoint(providerName: String): Pair<Int, String> =
@@ -155,30 +197,43 @@ class MarketApiBridge(context: Context) {
             put("error", "$providerName requires a personal API key and is disabled in the zero-backend Play Store build.")
         }.toString()
 
-    private fun httpGetWithRetry(urlStr: String, timeoutMs: Int, maxRetries: Int = 1): String? {
+    private fun httpGetWithRetry(
+        urlStr: String,
+        provider: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        maxRetries: Int = 1
+    ): String? {
         var attempt = 0
         while (attempt <= maxRetries) {
             val conn = runCatching { URL(urlStr).openConnection() as HttpURLConnection }.getOrNull() ?: return null
             try {
                 conn.requestMethod = "GET"
-                conn.connectTimeout = timeoutMs
-                conn.readTimeout = timeoutMs
+                conn.connectTimeout = connectTimeoutMs
+                conn.readTimeout = readTimeoutMs
                 conn.setRequestProperty("Accept", "application/json")
-                conn.setRequestProperty("User-Agent", "CoinsSniperAndroid/2.0")
+                conn.setRequestProperty("User-Agent", "CoinsSniperAndroid/2.6")
+                conn.setRequestProperty("Connection", "keep-alive")
 
                 val code = conn.responseCode
                 if (code in 200..299) {
                     return BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
                 }
-                if (code == 429 || code >= 500) {
+                if (code == 429) {
+                    tripProviderCooldown(provider, RATE_LIMIT_COOLDOWN_MS)
+                    return null
+                }
+                if (code >= 500) {
+                    recordProviderFailure(provider)
                     attempt++
-                    if (attempt <= maxRetries) Thread.sleep(450L * attempt)
+                    if (attempt <= maxRetries) Thread.sleep(300L * attempt)
                     continue
                 }
                 return null
             } catch (_: Exception) {
+                recordProviderFailure(provider)
                 attempt++
-                if (attempt <= maxRetries) runCatching { Thread.sleep(350L) }
+                if (attempt <= maxRetries) runCatching { Thread.sleep(250L) }
             } finally {
                 conn.disconnect()
             }
@@ -187,6 +242,48 @@ class MarketApiBridge(context: Context) {
     }
 
     companion object {
+        private const val RATE_LIMIT_COOLDOWN_MS = 45_000L
+        private const val FAILURE_COOLDOWN_MS = 20_000L
+        private const val FAILURE_TRIP_THRESHOLD = 4
+        private val providerCooldownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        private val providerFailures = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+
+        internal fun providerBucket(source: String): String = when {
+            source.startsWith("delta") -> "delta"
+            else -> source
+        }
+
+        internal fun isProviderCoolingDown(provider: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+            val until = providerCooldownUntil[provider] ?: return false
+            if (nowMs >= until) {
+                providerCooldownUntil.remove(provider)
+                return false
+            }
+            return true
+        }
+
+        internal fun tripProviderCooldown(provider: String, durationMs: Long, nowMs: Long = System.currentTimeMillis()) {
+            providerCooldownUntil[provider] = nowMs + durationMs
+            providerFailures.remove(provider)
+        }
+
+        internal fun recordProviderFailure(provider: String, nowMs: Long = System.currentTimeMillis()) {
+            val count = providerFailures.computeIfAbsent(provider) { java.util.concurrent.atomic.AtomicInteger(0) }.incrementAndGet()
+            if (count >= FAILURE_TRIP_THRESHOLD) {
+                tripProviderCooldown(provider, FAILURE_COOLDOWN_MS, nowMs)
+            }
+        }
+
+        internal fun recordProviderSuccess(provider: String) {
+            providerFailures.remove(provider)
+            providerCooldownUntil.remove(provider)
+        }
+
+        internal fun resetCircuitBreakers() {
+            providerCooldownUntil.clear()
+            providerFailures.clear()
+        }
+
         val FALLBACK_SYMBOLS = listOf(
             "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "ADAUSDT", "DOGEUSDT",
             "AVAXUSDT", "DOTUSDT", "LINKUSDT", "LTCUSDT", "NEARUSDT", "APTUSDT", "ARBUSDT",

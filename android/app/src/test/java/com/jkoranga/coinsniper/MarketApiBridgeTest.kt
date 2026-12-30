@@ -50,4 +50,29 @@ class MarketApiBridgeTest {
         assertEquals("BTCUSDT_15M", OfflineCacheStore.sanitizeKey("btcusdt/15m"))
         assertTrue(MarketApiBridge.FALLBACK_SYMBOLS.contains("BTCUSDT"))
     }
+
+    @Test
+    fun circuitBreakerTripsAndResetsCleanly() {
+        MarketApiBridge.resetCircuitBreakers()
+        val now = 1_000_000L
+        assertTrue(!MarketApiBridge.isProviderCoolingDown("bybit", now))
+        MarketApiBridge.tripProviderCooldown("bybit", 45_000L, now)
+        assertTrue(MarketApiBridge.isProviderCoolingDown("bybit", now + 10_000L))
+        assertTrue(!MarketApiBridge.isProviderCoolingDown("bybit", now + 46_000L))
+
+        repeat(4) { MarketApiBridge.recordProviderFailure("binance", now) }
+        assertTrue(MarketApiBridge.isProviderCoolingDown("binance", now + 5_000L))
+        MarketApiBridge.recordProviderSuccess("binance")
+        assertTrue(!MarketApiBridge.isProviderCoolingDown("binance", now + 5_000L))
+        MarketApiBridge.resetCircuitBreakers()
+    }
+
+    @Test
+    fun candleTtlMatchesTimeframeInLiveMode() {
+        assertEquals(0L, BackgroundPatternRunner.candleTtlMs("1m", isLiveService = true))
+        assertEquals(0L, BackgroundPatternRunner.candleTtlMs("5m", isLiveService = true))
+        assertEquals(25_000L, BackgroundPatternRunner.candleTtlMs("15m", isLiveService = true))
+        assertEquals(60_000L, BackgroundPatternRunner.candleTtlMs("1h", isLiveService = true))
+        assertEquals(0L, BackgroundPatternRunner.candleTtlMs("1h", isLiveService = false))
+    }
 }

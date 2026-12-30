@@ -72,4 +72,49 @@ class PatternEvaluatorTest {
         val p = PatternEvaluator.parsePatterns(json).first()
         assertTrue(PatternEvaluator.matches(p, candles))
     }
+
+    @Test
+    fun evaluatesHtfConditionWhenProvidedAndRejectsWhenMissing() {
+        val base = buildTrendCandles(30, step = 1.0)
+        val htfBull = buildTrendCandles(30, step = 2.0)
+        val htfBear = buildTrendCandles(30, step = -2.0)
+        val json = """
+            [{"id":"mtf","name":"MTF Trend","side":"bull","tfs":["5m"],"enabled":true,"notifyEnabled":true,"conditions":[
+              {"lhsField":"ema9","op":">","rhsMode":"field","rhsField":"ema20","enabled":true,"joinNext":"AND"},
+              {"lhsField":"ema9","op":">","rhsMode":"field","rhsField":"ema20","htfTf":"1h","enabled":true}
+            ]}]
+        """.trimIndent()
+        val p = PatternEvaluator.parsePatterns(json).first()
+        assertEquals(setOf("1h"), PatternEvaluator.extractHtfTimeframes(p))
+        assertFalse(PatternEvaluator.matches(p, base, emptyMap()))
+        assertTrue(PatternEvaluator.matches(p, base, mapOf("1h" to htfBull)))
+        assertFalse(PatternEvaluator.matches(p, base, mapOf("1h" to htfBear)))
+    }
+
+    @Test
+    fun evaluatesCrossUpAndCrossDown() {
+        val closes = listOf(10.0, 10.0, 10.0, 9.0, 11.0)
+        val upCandles = closes.mapIndexed { idx, c ->
+            Candle(time = 1_700_000_000_000L + idx * 60_000L, open = c, high = c + 0.2, low = c - 0.2, close = c, volume = 100.0)
+        }
+        val downCandles = listOf(10.0, 10.0, 10.0, 11.0, 9.0).mapIndexed { idx, c ->
+            Candle(time = 1_700_000_000_000L + idx * 60_000L, open = c, high = c + 0.2, low = c - 0.2, close = c, volume = 100.0)
+        }
+        val crossUpJson = """
+            [{"id":"xu","name":"Cross Up","side":"bull","tfs":["1m"],"enabled":true,"notifyEnabled":true,"conditions":[
+              {"lhsField":"close","op":"crossUp","rhsMode":"number","rhsNum":10.0,"enabled":true}
+            ]}]
+        """.trimIndent()
+        val crossDownJson = """
+            [{"id":"xd","name":"Cross Down","side":"bear","tfs":["1m"],"enabled":true,"notifyEnabled":true,"conditions":[
+              {"lhsField":"close","op":"crossDown","rhsMode":"number","rhsNum":10.0,"enabled":true}
+            ]}]
+        """.trimIndent()
+        val pUp = PatternEvaluator.parsePatterns(crossUpJson).first()
+        val pDown = PatternEvaluator.parsePatterns(crossDownJson).first()
+        assertTrue(PatternEvaluator.matches(pUp, upCandles))
+        assertFalse(PatternEvaluator.matches(pUp, downCandles))
+        assertTrue(PatternEvaluator.matches(pDown, downCandles))
+        assertFalse(PatternEvaluator.matches(pDown, upCandles))
+    }
 }

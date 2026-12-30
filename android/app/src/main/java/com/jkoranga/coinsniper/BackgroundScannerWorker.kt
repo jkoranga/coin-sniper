@@ -26,7 +26,7 @@ class BackgroundScannerWorker(
         val prefs = AlertPreferences(applicationContext)
         if (!prefs.alertsEnabled) return@withContext Result.success()
 
-        BackgroundPatternRunner.runCycle(applicationContext)
+        BackgroundPatternRunner.runCycle(applicationContext, isLiveService = false)
         Result.success()
     }
 
