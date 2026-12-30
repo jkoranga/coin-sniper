@@ -636,7 +636,7 @@ function PatternsModal({ open, onClose, settings, update, onGoToBuilder }) {
                           {isLocked && <span style={{color:'rgba(255,200,0,0.7)'}}> · scanning always</span>}
                           {p.notifyEnabled === true
                             ? <span style={{color:'#ff8c1a'}}> · alerts on</span>
-                            : <span style={{color:'var(--text3)', opacity:0.75}}> · alerts off</span>}
+                            : <span style={{color:'var(--text2)', opacity:0.85}}> · alerts off</span>}
                         </div>
                       </div>
                       {/* Per-pattern Notification gate (default disabled) */}
@@ -654,11 +654,12 @@ function PatternsModal({ open, onClose, settings, update, onGoToBuilder }) {
                         style={{
                           width:30, height:22, borderRadius:7, cursor:'pointer', flexShrink:0,
                           display:'flex', alignItems:'center', justifyContent:'center',
-                          background: p.notifyEnabled === true ? 'rgba(255,107,0,0.22)' : 'rgba(180,180,180,0.06)',
-                          border: `1.5px solid ${p.notifyEnabled === true ? '#ff6b00' : 'rgba(180,180,180,0.22)'}`,
-                          fontSize:12, lineHeight:1, transition:'all .2s',
-                          opacity: p.notifyEnabled === true ? 1 : 0.35,
-                          filter: p.notifyEnabled === true ? 'none' : 'grayscale(1)',
+                          background: p.notifyEnabled === true ? 'rgba(255,107,0,0.22)' : 'rgba(148,163,184,0.14)',
+                          border: `1.5px solid ${p.notifyEnabled === true ? '#ff6b00' : 'rgba(203,213,225,0.5)'}`,
+                          color: p.notifyEnabled === true ? '#ff6b00' : '#cbd5e1',
+                          fontSize:13, fontWeight:700, lineHeight:1, transition:'all .2s',
+                          opacity: p.notifyEnabled === true ? 1 : 0.78,
+                          filter: p.notifyEnabled === true ? 'none' : 'grayscale(0.55) brightness(1.18)',
                           boxShadow: p.notifyEnabled === true ? '0 0 10px rgba(255,107,0,0.7), 0 0 4px rgba(255,167,38,0.85)' : 'none',
                         }}
                       >{p.notifyEnabled === true ? '🔔' : '🔕'}</button>

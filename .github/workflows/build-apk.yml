@@ -140,9 +140,9 @@ jobs:
             TITLE="Coins Sniper Android (${TAG})"
           else
             TAG="android-latest"
-            TITLE="Coins Sniper Android v2.4.0 (Bell Glow & Default Off)"
+            TITLE="Coins Sniper Android v2.4.1 (Bolder Bell Icon)"
           fi
-          NOTES="Coins Sniper Android v2.4.0 (com.jkoranga.coinsniper, targetSdk 36). Per-pattern notification bell now defaults to OFF for all patterns (requires explicit notifyEnabled === true), renders faded/grayscale when disabled, and glows orange when enabled."
+          NOTES="Coins Sniper Android v2.4.1 (com.jkoranga.coinsniper, targetSdk 36). Increased visibility, border contrast, and brightness of the disabled per-pattern notification bell icon (default OFF) while keeping the glowing orange ON state."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-debug.apk CoinsSniper-playstore.aab --clobber
           else
