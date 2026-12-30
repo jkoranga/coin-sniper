@@ -1,4 +1,5 @@
 // ── Scan History utilities ─────────────────────────────────────────────────────
+import { exportTextFile } from './fileExport.js'
 export const HISTORY_KEY = 'cs_scan_history_v1'
 export const HISTORY_CAP = 100
 
@@ -160,11 +161,6 @@ export function exportHistoryCSV(historyData, tfFilter) {
     }).join(',')
   ).join('\n')
 
-  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
-  const url  = URL.createObjectURL(blob)
-  const a    = document.createElement('a')
-  a.href     = url
-  a.download = `CoinSniper_History_${tfFilter}_${new Date().toISOString().slice(0,10)}.csv`
-  a.click()
-  URL.revokeObjectURL(url)
+  const fileName = `CoinSniper_History_${tfFilter}_${new Date().toISOString().slice(0,10)}.csv`
+  exportTextFile('\uFEFF' + csv, fileName, 'text/csv;charset=utf-8;')
 }

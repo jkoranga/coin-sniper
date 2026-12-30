@@ -140,9 +140,9 @@ jobs:
             TITLE="Coins Sniper Android (${TAG})"
           else
             TAG="android-latest"
-            TITLE="Coins Sniper Android v2.6.0 (Fast Parallel Real-Time Scanner)"
+            TITLE="Coins Sniper Android v2.6.1 (Upload & Export Fixed)"
           fi
-          NOTES="Coins Sniper Android v2.6.0 (com.jkoranga.coinsniper, targetSdk 36). Upgraded on-device background scanner with bounded parallel HTTPS fetches (60 top-volume coins), smart per-TF TTL reuse, HTTP 429/failure circuit breaker, thread-safe atomic offline cache, full multi-timeframe (HTF) and crossUp/crossDown pattern evaluation, drift-free 15s Foreground Service cadence with live silent status stats, and offline-fallback alert protection. Zero Vercel and zero Cloudflare dependency."
+          NOTES="Coins Sniper Android v2.6.1 (com.jkoranga.coinsniper, targetSdk 36). Fixed Upload/Import (.json file picker via WebChromeClient.onShowFileChooser with cross-OEM compatibility) and all Export/Download options (Patterns JSON combined/individual, History CSV, and Signal Card PNG screenshots via native MediaStore Downloads bridge + DownloadListener)."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-debug.apk CoinsSniper-playstore.aab --clobber
           else

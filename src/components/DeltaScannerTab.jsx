@@ -8,6 +8,7 @@ import { fetchDeltaSymbols, fetchDeltaCandles, DELTA_FALLBACK_SYMBOLS as DELTA_F
 import { compilePattern } from './PatternBuilder.jsx'
 import { requiredCandleCount, validateConditionConfig } from '../utils/patternEngine.js'
 import { historyAddAlerts } from '../utils/history.js'
+import { exportBlob } from '../utils/fileExport.js'
 import { onAuthChanged, loadNotificationCooldownsFromCloud, saveNotificationCooldownsToCloud } from '../firebase.js'
 import { intervalToMs, sendTelegram, buildTelegramMsg, fmt, timeSince, fmtVol, fetchCandles } from '../utils/scanner.js'
 import { createLiveCandles } from '../utils/liveCandles.js'
@@ -175,16 +176,9 @@ function ScreenshotButton({ cardRef, alert, size, fullPanel = false }) {
       })
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
       if (!blob) throw new Error('Could not render the screenshot')
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
       const name = `${alert.symbol}-${alert.timeframe}`.replace(/[^a-z0-9_-]/gi, '-')
-      link.download = `coin-sniper-${name}.png`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      setTimeout(() => URL.revokeObjectURL(url), 30000)
-      setCaptureState('idle')
+      const saved = await exportBlob(blob, `coin-sniper-${name}.png`, 'image/png')
+      setCaptureState(saved ? 'idle' : 'error')
     } catch {
       setCaptureState('error')
     }

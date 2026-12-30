@@ -4,6 +4,7 @@ import { compilePattern, condFormula, validateConditionConfig, MAX_CANDLE_OFFSET
 import { mirrorCondition } from '../utils/mirrorPattern.js'
 import { explainCondition } from '../utils/conditionExplanation.js'
 import { inspectPatternLogic } from '../utils/patternLogicGuide.js'
+import { exportTextFile, isNativeExportAvailable, showNativeToast } from '../utils/fileExport.js'
 export { compilePattern, condFormula } from '../utils/patternEngine.js'
 
 // ── Field catalogue ───────────────────────────────────────────────────────────
@@ -2252,7 +2253,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
 
   // ── Export helpers ────────────────────────────────────────────────────────
   // Export all patterns as one combined JSON (original behaviour)
-  function exportAllCombined(pats) {
+  async function exportAllCombined(pats) {
     const data = {
       _type: 'signal_engine_patterns',
       _version: 1,
@@ -2260,19 +2261,16 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
       _count: pats.length,
       patterns: pats,
     }
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-    const url  = URL.createObjectURL(blob)
-    const a    = document.createElement('a')
-    a.href     = url
-    a.download = `patterns_backup_${new Date().toISOString().slice(0,10)}.json`
-    a.click()
-    URL.revokeObjectURL(url)
+    const fileName = `patterns_backup_${new Date().toISOString().slice(0,10)}.json`
+    await exportTextFile(JSON.stringify(data, null, 2), fileName, 'application/json')
   }
 
   // Export each pattern as its own .json file, named after the pattern
-  function exportIndividual(pats) {
+  async function exportIndividual(pats) {
     const safeName = str => str.replace(/[^a-z0-9_\-]/gi, '_').replace(/_+/g, '_').slice(0, 60) || 'pattern'
-    pats.forEach(p => {
+    const quiet = isNativeExportAvailable() && pats.length > 1
+    let savedCount = 0
+    for (const p of pats) {
       const data = {
         _type: 'signal_engine_patterns',
         _version: 1,
@@ -2280,14 +2278,17 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
         _count: 1,
         patterns: [p],
       }
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-      const url  = URL.createObjectURL(blob)
-      const a    = document.createElement('a')
-      a.href     = url
-      a.download = `${safeName(p.name || 'pattern')}.json`
-      a.click()
-      URL.revokeObjectURL(url)
-    })
+      const ok = await exportTextFile(
+        JSON.stringify(data, null, 2),
+        `${safeName(p.name || 'pattern')}.json`,
+        'application/json',
+        !quiet
+      )
+      if (ok) savedCount++
+    }
+    if (quiet) {
+      showNativeToast(savedCount > 0 ? `Saved ${savedCount} pattern file(s) to Downloads` : 'Export failed')
+    }
   }
 
   // The main "Export" button click — if nothing selected, export all combined
@@ -2309,7 +2310,8 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
     const reader = new FileReader()
     reader.onload = ev => {
       try {
-        const json = JSON.parse(ev.target.result)
+        const rawText = String(ev.target.result || '').replace(/^\uFEFF/, '')
+        const json = JSON.parse(rawText)
         // Accept both wrapped format and raw array
         const imported = Array.isArray(json)
           ? json
@@ -2326,7 +2328,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
           if (existingNames.has((p.name||'').toLowerCase())) {
             skipped.push(p.name)
           } else {
-            toAdd.push({ ...p, id: `custom_${uid()}`, conditions: (p.conditions||[]).map(c => ({...c, id: uid()})) })
+            toAdd.push({ ...p, notifyEnabled: p.notifyEnabled === true, id: `custom_${uid()}`, conditions: (p.conditions||[]).map(c => ({...c, id: uid()})) })
           }
         })
         if (toAdd.length === 0) {
@@ -2504,7 +2506,7 @@ export default function PatternBuilderTab({ settings, update, createPatternReque
             )}
             <input
               ref={importInputRef}
-              type="file" accept=".json" onChange={handleImportFile}
+              type="file" accept=".json,application/json,text/plain" onChange={handleImportFile}
               style={{ display: 'none' }}
             />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

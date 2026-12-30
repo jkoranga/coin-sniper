@@ -5,10 +5,13 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.app.DownloadManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.MediaScannerConnection
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -17,9 +20,12 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.provider.MediaStore
+import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -28,6 +34,8 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -50,6 +58,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.jkoranga.coinsniper.databinding.ActivityMainBinding
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
@@ -69,6 +78,30 @@ class MainActivity : AppCompatActivity() {
     private var pendingDeepLinkSymbol: String? = null
     private var pendingDeepLinkTf: String? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = filePathCallback
+        filePathCallback = null
+        if (callback == null) return@registerForActivityResult
+        if (result.resultCode != Activity.RESULT_OK || result.data == null) {
+            callback.onReceiveValue(null)
+            return@registerForActivityResult
+        }
+        val data = result.data!!
+        val uris = mutableListOf<Uri>()
+        val clip = data.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i).uri?.let { uris.add(it) }
+            }
+        } else {
+            data.data?.let { uris.add(it) }
+        }
+        callback.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
+    }
 
     private val appHost: String by lazy {
         Uri.parse(AppConfig.webAppUrl).host?.lowercase().orEmpty()
@@ -324,6 +357,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(slowLoadRunnable)
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
         closeAuthDialog()
         networkCallback?.let { cb ->
             runCatching {
@@ -405,6 +440,68 @@ class MainActivity : AppCompatActivity() {
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                 openInAppAuthDialog(transport, resultMsg)
                 return true
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
+                if (filePathCallback == null) return false
+
+                val allowMultiple = fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+                val openDocIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    // Use */* so .json backups reported as octet-stream/text-plain remain selectable on all OEMs
+                    type = "*/*"
+                    if (allowMultiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+
+                return try {
+                    fileChooserLauncher.launch(openDocIntent)
+                    true
+                } catch (_: ActivityNotFoundException) {
+                    val fallback = fileChooserParams?.createIntent()
+                    if (fallback != null) {
+                        runCatching {
+                            fileChooserLauncher.launch(fallback)
+                            return true
+                        }
+                    }
+                    this@MainActivity.filePathCallback = null
+                    filePathCallback.onReceiveValue(null)
+                    Toast.makeText(this@MainActivity, "No file picker found on device", Toast.LENGTH_SHORT).show()
+                    false
+                }
+            }
+        }
+
+        webView.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+            if (url.isNullOrBlank()) return@setDownloadListener
+            val guessedName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            if (url.startsWith("data:")) {
+                handleDataUrlDownload(url, guessedName, mimeType)
+                return@setDownloadListener
+            }
+            if (url.startsWith("http://") || url.startsWith("https://")) {
+                runCatching {
+                    val req = DownloadManager.Request(Uri.parse(url)).apply {
+                        setMimeType(mimeType)
+                        setTitle(guessedName)
+                        setDescription("Downloading from Coins Sniper")
+                        setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, guessedName)
+                    }
+                    val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    dm.enqueue(req)
+                    Toast.makeText(this@MainActivity, "Downloading: $guessedName", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(this@MainActivity, "Download failed", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                Toast.makeText(this@MainActivity, "Use app export button to save file", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -1050,5 +1147,118 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isAdsEnabled(): Boolean = AdConfig.isAdsEnabled
+
+        @JavascriptInterface
+        fun showToast(message: String) {
+            if (message.isBlank()) return
+            mainHandler.post {
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        @JavascriptInterface
+        fun saveExportFile(
+            fileName: String,
+            mimeType: String,
+            base64Data: String,
+            notifyUser: Boolean
+        ): Boolean {
+            if (base64Data.isBlank()) return false
+            val bytes = runCatching {
+                val cleaned = base64Data.substringAfter("base64,", base64Data)
+                Base64.decode(cleaned, Base64.DEFAULT)
+            }.getOrNull() ?: return false
+            return saveExportBytesToDownloads(fileName, mimeType, bytes, notifyUser)
+        }
+    }
+
+    private fun handleDataUrlDownload(dataUrl: String, fallbackName: String, fallbackMime: String?) {
+        val commaIdx = dataUrl.indexOf(',')
+        if (commaIdx <= 0) return
+        val header = dataUrl.substring(5, commaIdx)
+        val payload = dataUrl.substring(commaIdx + 1)
+        val mime = header.substringBefore(';').ifBlank { fallbackMime ?: "application/octet-stream" }
+        val bytes = if (header.contains(";base64")) {
+            runCatching { Base64.decode(payload, Base64.DEFAULT) }.getOrNull()
+        } else {
+            runCatching { Uri.decode(payload).toByteArray(Charsets.UTF_8) }.getOrNull()
+        } ?: return
+        saveExportBytesToDownloads(fallbackName, mime, bytes, notifyUser = true)
+    }
+
+    private fun saveExportBytesToDownloads(
+        rawName: String,
+        rawMime: String?,
+        bytes: ByteArray,
+        notifyUser: Boolean
+    ): Boolean {
+        val safeName = sanitizeExportFileName(rawName)
+        val mime = rawMime?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+
+        val saved = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                    put(MediaStore.Downloads.MIME_TYPE, mime)
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IOException("MediaStore insert returned null")
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                } ?: throw IOException("Failed to open output stream")
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+            } else {
+                val publicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val targetDir = if (runCatching { publicDir.mkdirs(); publicDir.canWrite() }.getOrDefault(false)) {
+                    publicDir
+                } else {
+                    getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+                }
+                val target = resolveUniqueFile(targetDir, safeName)
+                target.writeBytes(bytes)
+                MediaScannerConnection.scanFile(
+                    this@MainActivity,
+                    arrayOf(target.absolutePath),
+                    arrayOf(mime),
+                    null
+                )
+            }
+            true
+        }.getOrElse { false }
+
+        if (notifyUser) {
+            mainHandler.post {
+                val msg = if (saved) "Saved to Downloads: $safeName" else "Export failed — could not save file"
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+        return saved
+    }
+
+    private fun resolveUniqueFile(dir: File, name: String): File {
+        var candidate = File(dir, name)
+        if (!candidate.exists()) return candidate
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val ext = if (dot > 0) name.substring(dot) else ""
+        var i = 1
+        while (candidate.exists() && i < 1000) {
+            candidate = File(dir, "$stem ($i)$ext")
+            i++
+        }
+        return candidate
+    }
+
+    private fun sanitizeExportFileName(raw: String): String {
+        val base = raw.substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .trimStart('.')
+            .take(100)
+        return base.ifBlank { "coins_sniper_export.dat" }
     }
 }
