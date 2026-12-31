@@ -25,6 +25,18 @@ enum class AlertTone(val id: String, val label: String) {
     }
 }
 
+enum class NotificationCardStyle(val id: String, val label: String) {
+    EMERALD_CRIMSON("emerald_crimson", "Emerald / Crimson"),
+    OBSIDIAN_STRIP("obsidian_strip", "Obsidian Strip"),
+    NEON_GLOW("neon_glow", "Neon Glow"),
+    BRAND_TOPBAR("brand_topbar", "Brand Top-Bar"),
+    TEAL_GLASS("teal_glass", "Teal / Rose Glass");
+
+    companion object {
+        fun fromId(id: String?): NotificationCardStyle = entries.firstOrNull { it.id == id } ?: EMERALD_CRIMSON
+    }
+}
+
 class AlertPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -47,6 +59,10 @@ class AlertPreferences(context: Context) {
     var alertTone: AlertTone
         get() = AlertTone.fromId(prefs.getString(KEY_ALERT_TONE, AlertTone.RADAR_PING.id))
         set(value) = prefs.edit().putString(KEY_ALERT_TONE, value.id).apply()
+
+    var cardStyle: NotificationCardStyle
+        get() = NotificationCardStyle.fromId(prefs.getString(KEY_CARD_STYLE, NotificationCardStyle.EMERALD_CRIMSON.id))
+        set(value) = prefs.edit().putString(KEY_CARD_STYLE, value.id).apply()
 
     var customToneUri: String?
         get() = prefs.getString(KEY_CUSTOM_TONE_URI, null)
@@ -79,6 +95,7 @@ class AlertPreferences(context: Context) {
         private const val KEY_ALERTS_ENABLED = "alerts_enabled"
         private const val KEY_SCAN_MODE = "scan_mode"
         private const val KEY_ALERT_TONE = "alert_tone"
+        private const val KEY_CARD_STYLE = "notification_card_style"
         private const val KEY_CUSTOM_TONE_URI = "custom_tone_uri"
         private const val KEY_CUSTOM_TONE_TITLE = "custom_tone_title"
         private const val KEY_ACTIVE_TF = "active_tf"

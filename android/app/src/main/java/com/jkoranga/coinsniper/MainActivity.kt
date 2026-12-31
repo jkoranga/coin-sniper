@@ -153,6 +153,14 @@ class MainActivity : AppCompatActivity() {
                 alertPrefs.customToneUri = uri.toString()
                 alertPrefs.customToneTitle = title
                 AlertNotifier.ensureChannels(this)
+                AlertNotifier.previewTone(this, AlertTone.CUSTOM, uri)
+                if (webViewInitialized) {
+                    val safeTitle = org.json.JSONObject.quote(title)
+                    binding.webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('coinsniper:custom-tone',{detail:{title:$safeTitle}}));",
+                        null
+                    )
+                }
                 Toast.makeText(this, "Alert tone set: $title", Toast.LENGTH_SHORT).show()
             }
         }
@@ -402,6 +410,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(slowLoadRunnable)
+        AlertNotifier.stopPreviewTone()
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
         closeAuthDialog()
@@ -846,6 +855,7 @@ class MainActivity : AppCompatActivity() {
             "Background Alerts: $statusText",
             "Scan Mode: ${alertPrefs.scanMode.label}",
             "Alert Tone: $toneLabel",
+            "Notification Card: ${alertPrefs.cardStyle.label}",
             "Pick Custom Phone Tone",
             "Send Test UP Alert",
             "Send Test DOWN Alert"
@@ -857,12 +867,29 @@ class MainActivity : AppCompatActivity() {
                     0 -> toggleBackgroundAlerts()
                     1 -> showScanModePicker()
                     2 -> showTonePicker()
-                    3 -> launchCustomTonePicker()
-                    4 -> sendTestAlert(isBull = true)
-                    5 -> sendTestAlert(isBull = false)
+                    3 -> showCardStylePicker()
+                    4 -> launchCustomTonePicker()
+                    5 -> sendTestAlert(isBull = true)
+                    6 -> sendTestAlert(isBull = false)
                 }
             }
             .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showCardStylePicker() {
+        val styles = NotificationCardStyle.entries
+        val labels = styles.map { it.label }.toTypedArray()
+        val checked = styles.indexOf(alertPrefs.cardStyle).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Notification Card Style")
+            .setSingleChoiceItems(labels, checked) { dialog, idx ->
+                val chosen = styles[idx]
+                alertPrefs.cardStyle = chosen
+                Toast.makeText(this, "Card style: ${chosen.label}", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -918,20 +945,24 @@ class MainActivity : AppCompatActivity() {
         val labels = tones.map { it.label }.toTypedArray()
         val checked = tones.indexOf(alertPrefs.alertTone).coerceAtLeast(0)
         AlertDialog.Builder(this)
-            .setTitle("Alert Tone")
+            .setTitle("Alert Tone (tap to hear)")
             .setSingleChoiceItems(labels, checked) { dialog, idx ->
                 val chosen = tones[idx]
                 if (chosen == AlertTone.CUSTOM) {
+                    AlertNotifier.stopPreviewTone()
                     dialog.dismiss()
                     launchCustomTonePicker()
                 } else {
                     alertPrefs.alertTone = chosen
                     AlertNotifier.ensureChannels(this)
-                    Toast.makeText(this, "Tone: ${chosen.label}", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
+                    AlertNotifier.previewTone(this, chosen, alertPrefs.getCustomUriOrNull())
                 }
             }
-            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Done") { _, _ ->
+                AlertNotifier.stopPreviewTone()
+                Toast.makeText(this, "Tone saved: ${alertPrefs.alertTone.label}", Toast.LENGTH_SHORT).show()
+            }
+            .setOnDismissListener { AlertNotifier.stopPreviewTone() }
             .show()
     }
 
@@ -1136,7 +1167,28 @@ class MainActivity : AppCompatActivity() {
                 val chosen = AlertTone.fromId(tone)
                 alertPrefs.alertTone = chosen
                 AlertNotifier.ensureChannels(this@MainActivity)
+                AlertNotifier.previewTone(this@MainActivity, chosen, alertPrefs.getCustomUriOrNull())
                 Toast.makeText(this@MainActivity, "Alert tone: ${chosen.label}", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        @JavascriptInterface
+        fun previewAlertTone(tone: String) {
+            mainHandler.post {
+                val chosen = AlertTone.fromId(tone)
+                AlertNotifier.previewTone(this@MainActivity, chosen, alertPrefs.getCustomUriOrNull())
+            }
+        }
+
+        @JavascriptInterface
+        fun getNotificationCardStyle(): String = alertPrefs.cardStyle.id
+
+        @JavascriptInterface
+        fun setNotificationCardStyle(styleId: String) {
+            mainHandler.post {
+                val chosen = NotificationCardStyle.fromId(styleId)
+                alertPrefs.cardStyle = chosen
+                Toast.makeText(this@MainActivity, "Card style: ${chosen.label}", Toast.LENGTH_SHORT).show()
             }
         }
 

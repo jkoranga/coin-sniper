@@ -10,9 +10,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.media.AudioAttributes
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -23,6 +26,78 @@ object AlertNotifier {
 
     private val COLOR_BULL = Color.parseColor("#10B981")
     private val COLOR_BEAR = Color.parseColor("#EF4444")
+    private val previewHandler = Handler(Looper.getMainLooper())
+    private var activePreviewRingtone: Ringtone? = null
+    private val stopPreviewRunnable = Runnable { stopPreviewTone() }
+
+    private data class CardTheme(
+        val bgRes: Int,
+        val badgeRes: Int,
+        val dirTextColor: Int,
+        val pctColor: Int,
+        val patternColor: Int,
+        val accentColor: Int
+    )
+
+    private fun resolveCardTheme(style: NotificationCardStyle, isBull: Boolean): CardTheme = when (style) {
+        NotificationCardStyle.EMERALD_CRIMSON -> if (isBull) {
+            CardTheme(R.drawable.bg_notif_up, R.drawable.bg_notif_badge_up, Color.parseColor("#ECFDF5"), Color.parseColor("#A7F3D0"), Color.parseColor("#F0FDF4"), COLOR_BULL)
+        } else {
+            CardTheme(R.drawable.bg_notif_down, R.drawable.bg_notif_badge_down, Color.parseColor("#FEF2F2"), Color.parseColor("#FECACA"), Color.parseColor("#FEF2F2"), COLOR_BEAR)
+        }
+        NotificationCardStyle.OBSIDIAN_STRIP -> if (isBull) {
+            CardTheme(R.drawable.bg_notif_s2_up, R.drawable.bg_notif_badge_up, Color.parseColor("#6EE7B7"), Color.parseColor("#34D399"), Color.parseColor("#E2E8F0"), COLOR_BULL)
+        } else {
+            CardTheme(R.drawable.bg_notif_s2_down, R.drawable.bg_notif_badge_down, Color.parseColor("#FCA5A5"), Color.parseColor("#F87171"), Color.parseColor("#E2E8F0"), COLOR_BEAR)
+        }
+        NotificationCardStyle.NEON_GLOW -> if (isBull) {
+            CardTheme(R.drawable.bg_notif_s3_up, R.drawable.bg_notif_badge_up, Color.parseColor("#DCFCE7"), Color.parseColor("#4ADE80"), Color.parseColor("#DCFCE7"), Color.parseColor("#22C55E"))
+        } else {
+            CardTheme(R.drawable.bg_notif_s3_down, R.drawable.bg_notif_badge_down, Color.parseColor("#FFE4E6"), Color.parseColor("#FB7185"), Color.parseColor("#FFE4E6"), Color.parseColor("#F43F5E"))
+        }
+        NotificationCardStyle.BRAND_TOPBAR -> if (isBull) {
+            CardTheme(R.drawable.bg_notif_s4_up, R.drawable.bg_notif_s4_badge_up, Color.parseColor("#D9F99D"), Color.parseColor("#BEF264"), Color.parseColor("#E2E8F0"), Color.parseColor("#84CC16"))
+        } else {
+            CardTheme(R.drawable.bg_notif_s4_down, R.drawable.bg_notif_s4_badge_down, Color.parseColor("#FFEDD5"), Color.parseColor("#FDBA74"), Color.parseColor("#E2E8F0"), Color.parseColor("#F97316"))
+        }
+        NotificationCardStyle.TEAL_GLASS -> if (isBull) {
+            CardTheme(R.drawable.bg_notif_s5_up, R.drawable.bg_notif_s5_badge_up, Color.parseColor("#CCFBF1"), Color.parseColor("#5EEAD4"), Color.parseColor("#CCFBF1"), Color.parseColor("#2DD4BF"))
+        } else {
+            CardTheme(R.drawable.bg_notif_s5_down, R.drawable.bg_notif_s5_badge_down, Color.parseColor("#FFE4E6"), Color.parseColor("#FDA4AF"), Color.parseColor("#FFE4E6"), Color.parseColor("#FB7185"))
+        }
+    }
+
+    fun stopPreviewTone() {
+        previewHandler.removeCallbacks(stopPreviewRunnable)
+        runCatching {
+            if (activePreviewRingtone?.isPlaying == true) {
+                activePreviewRingtone?.stop()
+            }
+        }
+        activePreviewRingtone = null
+    }
+
+    fun previewTone(context: Context, tone: AlertTone, customUri: Uri? = null) {
+        previewHandler.post {
+            stopPreviewTone()
+            if (tone == AlertTone.SILENT) return@post
+            val uri = resolveSoundUri(context, tone, customUri) ?: return@post
+            runCatching {
+                val ringtone = RingtoneManager.getRingtone(context.applicationContext, uri) ?: return@runCatching
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    ringtone.isLooping = false
+                }
+                ringtone.audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                activePreviewRingtone = ringtone
+                ringtone.play()
+                // Guarantee single short preview even for alarm/ringtone default sounds
+                previewHandler.postDelayed(stopPreviewRunnable, 2_200L)
+            }
+        }
+    }
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -46,18 +121,19 @@ object AlertNotifier {
 
     fun channelIdFor(tone: AlertTone, customUri: Uri?): String = when (tone) {
         AlertTone.CUSTOM -> "${AppConfig.CHANNEL_ALERTS_PREFIX}custom_${(customUri?.toString() ?: "default").hashCode()}"
-        else -> "${AppConfig.CHANNEL_ALERTS_PREFIX}${tone.id}"
+        else -> "${AppConfig.CHANNEL_ALERTS_PREFIX}v2_${tone.id}"
     }
 
-    private fun resolveSoundUri(tone: AlertTone, customUri: Uri?): Uri? = when (tone) {
-        AlertTone.SILENT -> null
-        AlertTone.RADAR_PING -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        AlertTone.BULL_CHIME -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        AlertTone.BEAR_PULSE -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        AlertTone.SOFT_BELL -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        AlertTone.CUSTOM -> customUri ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+    private fun resolveSoundUri(context: Context, tone: AlertTone, customUri: Uri?): Uri? {
+        val pkg = context.packageName
+        return when (tone) {
+            AlertTone.SILENT -> null
+            AlertTone.RADAR_PING -> Uri.parse("android.resource://$pkg/${R.raw.tone_radar_ping}")
+            AlertTone.BULL_CHIME -> Uri.parse("android.resource://$pkg/${R.raw.tone_bull_chime}")
+            AlertTone.BEAR_PULSE -> Uri.parse("android.resource://$pkg/${R.raw.tone_bear_pulse}")
+            AlertTone.SOFT_BELL -> Uri.parse("android.resource://$pkg/${R.raw.tone_soft_bell}")
+            AlertTone.CUSTOM -> customUri ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        }
     }
 
     private fun ensureAlertChannel(
@@ -76,7 +152,7 @@ object AlertNotifier {
                     setSound(null, null)
                     enableVibration(false)
                 } else {
-                    val sound = resolveSoundUri(tone, customUri)
+                    val sound = resolveSoundUri(context, tone, customUri)
                     val attrs = AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -145,37 +221,38 @@ object AlertNotifier {
     private fun buildPatternRemoteViews(
         context: Context,
         layoutRes: Int,
-        signal: SignalRecord
+        signal: SignalRecord,
+        style: NotificationCardStyle
     ): RemoteViews {
         val isBull = signal.isBull
+        val theme = resolveCardTheme(style, isBull)
         val pctText = String.format(Locale.US, "%+.2f%%", signal.changePct)
         val dirText = if (isBull) "▲ UP" else "▼ DOWN"
-        val bgRes = if (isBull) R.drawable.bg_notif_up else R.drawable.bg_notif_down
-        val badgeRes = if (isBull) R.drawable.bg_notif_badge_up else R.drawable.bg_notif_badge_down
-        val pctColor = if (isBull) Color.parseColor("#A7F3D0") else Color.parseColor("#FECACA")
-        val patternColor = if (isBull) Color.parseColor("#F0FDF4") else Color.parseColor("#FEF2F2")
 
         return RemoteViews(context.packageName, layoutRes).apply {
-            setInt(R.id.notifRoot, "setBackgroundResource", bgRes)
-            setInt(R.id.tvNotifDir, "setBackgroundResource", badgeRes)
+            setInt(R.id.notifRoot, "setBackgroundResource", theme.bgRes)
+            setInt(R.id.tvNotifDir, "setBackgroundResource", theme.badgeRes)
             setTextViewText(R.id.tvNotifDir, dirText)
+            setTextColor(R.id.tvNotifDir, theme.dirTextColor)
             setTextViewText(R.id.tvNotifAsset, signal.symbol)
             setTextViewText(R.id.tvNotifTf, signal.timeframe)
             setTextViewText(R.id.tvNotifChange, pctText)
-            setTextColor(R.id.tvNotifChange, pctColor)
+            setTextColor(R.id.tvNotifChange, theme.pctColor)
             setTextViewText(R.id.tvNotifPattern, signal.pattern)
-            setTextColor(R.id.tvNotifPattern, patternColor)
+            setTextColor(R.id.tvNotifPattern, theme.patternColor)
         }
     }
 
     /**
-     * Posts a color-graded emerald (UP) / crimson (DOWN) notification focused strictly on:
-     * Pattern Name, Asset Name, Timeframe, and Change %.
+     * Posts a color-graded notification styled with the user's selected card theme (1 of 5),
+     * focused strictly on: Pattern Name, Asset Name, Timeframe, and Change %.
      */
     fun postSignalAlert(context: Context, signal: SignalRecord): Boolean {
         if (!hasNotificationPermission(context)) return false
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val prefs = AlertPreferences(context)
+        val style = prefs.cardStyle
+        val theme = resolveCardTheme(style, signal.isBull)
         val channelId = ensureAlertChannel(context, nm, prefs.alertTone, prefs.getCustomUriOrNull())
 
         val dirLabel = if (signal.isBull) "▲ UP" else "▼ DOWN"
@@ -183,14 +260,14 @@ object AlertNotifier {
         val fallbackTitle = "$dirLabel · ${signal.symbol} (${signal.timeframe})  $pctText"
         val fallbackBody = signal.pattern
 
-        val collapsedView = buildPatternRemoteViews(context, R.layout.notification_pattern_collapsed, signal)
-        val expandedView = buildPatternRemoteViews(context, R.layout.notification_pattern_expanded, signal)
+        val collapsedView = buildPatternRemoteViews(context, R.layout.notification_pattern_collapsed, signal, style)
+        val expandedView = buildPatternRemoteViews(context, R.layout.notification_pattern_expanded, signal, style)
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_coinsniper)
             .setContentTitle(fallbackTitle)
             .setContentText(fallbackBody)
-            .setColor(if (signal.isBull) COLOR_BULL else COLOR_BEAR)
+            .setColor(theme.accentColor)
             .setCustomContentView(collapsedView)
             .setCustomBigContentView(expandedView)
             .setCustomHeadsUpContentView(collapsedView)

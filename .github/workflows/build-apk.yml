@@ -140,9 +140,9 @@ jobs:
             TITLE="Coins Sniper Android (${TAG})"
           else
             TAG="android-latest"
-            TITLE="Coins Sniper Android v2.6.2 (Notification Tap Opens Exact TF Chart)"
+            TITLE="Coins Sniper Android v2.7.0 (Tone Preview + 5 Notification Card Styles)"
           fi
-          NOTES="Coins Sniper Android v2.6.2 (com.jkoranga.coinsniper, targetSdk 36). Fixed notification tap deep-linking so tapping any alert (cold start or while open) switches directly to the exact signal timeframe tab and opens the live chart for that coin & exact timeframe (including 1m and 3m) with pattern name, direction, and change %. Full signal metadata passed via Intent extras, coinsniper://chart URI, and reliable React ready handshake."
+          NOTES="Coins Sniper Android v2.7.0 (com.jkoranga.coinsniper, targetSdk 36). Selecting any alert tone now plays a crisp one-shot preview immediately (4 distinct bundled WAV alert tones + Silent + Custom Phone Tone with auto-stop). Added 5 selectable Notification Card Designs inside Settings -> Alerts & Notifications (Emerald/Crimson, Obsidian Strip, Neon Glow, Brand Top-Bar, Teal/Rose Glass) with live UP/DOWN Preview Cards and one-tap Preview on Phone buttons."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-debug.apk CoinsSniper-playstore.aab --clobber
           else

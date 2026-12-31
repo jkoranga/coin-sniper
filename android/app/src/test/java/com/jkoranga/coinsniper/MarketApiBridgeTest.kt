@@ -75,4 +75,14 @@ class MarketApiBridgeTest {
         assertEquals(60_000L, BackgroundPatternRunner.candleTtlMs("1h", isLiveService = true))
         assertEquals(0L, BackgroundPatternRunner.candleTtlMs("1h", isLiveService = false))
     }
+
+    @Test
+    fun notificationCardStylesRoundTripAndFallback() {
+        assertEquals(5, NotificationCardStyle.entries.size)
+        for (style in NotificationCardStyle.entries) {
+            assertEquals(style, NotificationCardStyle.fromId(style.id))
+        }
+        assertEquals(NotificationCardStyle.EMERALD_CRIMSON, NotificationCardStyle.fromId("unknown_style"))
+        assertEquals(NotificationCardStyle.EMERALD_CRIMSON, NotificationCardStyle.fromId(null))
+    }
 }

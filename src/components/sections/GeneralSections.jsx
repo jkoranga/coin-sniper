@@ -146,6 +146,213 @@ const NATIVE_TONES = [
   { id: 'custom', label: 'Custom Phone Tone' },
 ]
 
+const NOTIFICATION_CARD_STYLES = [
+  {
+    id: 'emerald_crimson',
+    label: '1. Emerald / Crimson',
+    desc: 'Full rich color-graded card',
+    up: {
+      bg: 'linear-gradient(135deg, #064E3B 0%, #065F46 45%, #047857 100%)',
+      border: '1px solid rgba(52, 211, 153, 0.45)',
+      badgeBg: 'rgba(52, 211, 153, 0.25)',
+      badgeBorder: '1px solid rgba(110, 231, 183, 0.5)',
+      dirColor: '#ECFDF5',
+      pctColor: '#A7F3D0',
+      patternColor: '#F0FDF4',
+    },
+    dn: {
+      bg: 'linear-gradient(135deg, #450A0A 0%, #7F1D1D 45%, #991B1B 100%)',
+      border: '1px solid rgba(248, 113, 113, 0.45)',
+      badgeBg: 'rgba(248, 113, 113, 0.25)',
+      badgeBorder: '1px solid rgba(252, 165, 165, 0.5)',
+      dirColor: '#FEF2F2',
+      pctColor: '#FECACA',
+      patternColor: '#FEF2F2',
+    },
+  },
+  {
+    id: 'obsidian_strip',
+    label: '2. Obsidian Strip',
+    desc: 'Dark terminal with left glow bar',
+    up: {
+      bg: 'linear-gradient(90deg, #132A24 0%, #0E151E 48%, #0A1017 100%)',
+      border: '1px solid #1E2A38',
+      borderLeft: '5px solid #10B981',
+      badgeBg: 'rgba(16, 185, 129, 0.2)',
+      badgeBorder: '1px solid rgba(110, 231, 183, 0.45)',
+      dirColor: '#6EE7B7',
+      pctColor: '#34D399',
+      patternColor: '#E2E8F0',
+    },
+    dn: {
+      bg: 'linear-gradient(90deg, #2B1317 0%, #0E151E 48%, #0A1017 100%)',
+      border: '1px solid #1E2A38',
+      borderLeft: '5px solid #EF4444',
+      badgeBg: 'rgba(239, 68, 68, 0.2)',
+      badgeBorder: '1px solid rgba(252, 165, 165, 0.45)',
+      dirColor: '#FCA5A5',
+      pctColor: '#F87171',
+      patternColor: '#E2E8F0',
+    },
+  },
+  {
+    id: 'neon_glow',
+    label: '3. Neon Glow',
+    desc: 'Slate gradient with bright border',
+    up: {
+      bg: 'linear-gradient(135deg, #022C22 0%, #0F172A 55%, #064E3B 100%)',
+      border: '2px solid #22C55E',
+      boxShadow: '0 0 12px rgba(34, 197, 94, 0.22)',
+      badgeBg: 'rgba(34, 197, 94, 0.22)',
+      badgeBorder: '1px solid rgba(74, 222, 128, 0.55)',
+      dirColor: '#DCFCE7',
+      pctColor: '#4ADE80',
+      patternColor: '#DCFCE7',
+    },
+    dn: {
+      bg: 'linear-gradient(135deg, #2A0A0A 0%, #0F172A 55%, #450A0A 100%)',
+      border: '2px solid #F43F5E',
+      boxShadow: '0 0 12px rgba(244, 63, 94, 0.22)',
+      badgeBg: 'rgba(244, 63, 94, 0.22)',
+      badgeBorder: '1px solid rgba(251, 113, 133, 0.55)',
+      dirColor: '#FFE4E6',
+      pctColor: '#FB7185',
+      patternColor: '#FFE4E6',
+    },
+  },
+  {
+    id: 'brand_topbar',
+    label: '4. Brand Top-Bar',
+    desc: 'Lime / Orange Coins Sniper theme',
+    up: {
+      bg: 'linear-gradient(180deg, #131F16 0%, #0B1219 100%)',
+      border: '1px solid rgba(132, 204, 22, 0.35)',
+      borderTop: '4px solid #84CC16',
+      badgeBg: 'rgba(132, 204, 22, 0.18)',
+      badgeBorder: '1px solid rgba(163, 230, 53, 0.5)',
+      dirColor: '#D9F99D',
+      pctColor: '#BEF264',
+      patternColor: '#E2E8F0',
+    },
+    dn: {
+      bg: 'linear-gradient(180deg, #1E1410 0%, #0D0A0C 100%)',
+      border: '1px solid rgba(249, 115, 22, 0.4)',
+      borderTop: '4px solid #F97316',
+      badgeBg: 'rgba(249, 115, 22, 0.18)',
+      badgeBorder: '1px solid rgba(251, 146, 60, 0.5)',
+      dirColor: '#FFEDD5',
+      pctColor: '#FDBA74',
+      patternColor: '#E2E8F0',
+    },
+  },
+  {
+    id: 'teal_glass',
+    label: '5. Teal / Rose Glass',
+    desc: 'Smooth split-gradient pill card',
+    up: {
+      bg: 'linear-gradient(135deg, #0F172A 0%, #134E4A 52%, #115E59 100%)',
+      border: '1px solid rgba(45, 212, 191, 0.45)',
+      badgeBg: 'rgba(45, 212, 191, 0.2)',
+      badgeBorder: '1px solid rgba(94, 234, 212, 0.5)',
+      dirColor: '#CCFBF1',
+      pctColor: '#5EEAD4',
+      patternColor: '#CCFBF1',
+    },
+    dn: {
+      bg: 'linear-gradient(135deg, #0F172A 0%, #4C0519 52%, #881337 100%)',
+      border: '1px solid rgba(251, 113, 133, 0.45)',
+      badgeBg: 'rgba(251, 113, 133, 0.2)',
+      badgeBorder: '1px solid rgba(253, 164, 175, 0.5)',
+      dirColor: '#FFE4E6',
+      pctColor: '#FDA4AF',
+      patternColor: '#FFE4E6',
+    },
+  },
+]
+
+const CARD_STYLE_KEY = 'cs_notif_card_style'
+const WEB_TONE_KEY = 'cs_alert_tone_web'
+
+function playWebPreviewTone(toneId) {
+  if (toneId === 'silent' || typeof window === 'undefined') return
+  const AudioCtx = window.AudioContext || window.webkitAudioContext
+  if (!AudioCtx) return
+  try {
+    const ctx = new AudioCtx()
+    const playNote = (freq, start, dur, gainPeak = 0.14) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + start)
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + start)
+      gain.gain.linearRampToValueAtTime(gainPeak, ctx.currentTime + start + 0.015)
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + dur)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(ctx.currentTime + start)
+      osc.stop(ctx.currentTime + start + dur + 0.03)
+    }
+    if (toneId === 'radar_ping') {
+      playNote(1046.5, 0, 0.16)
+      playNote(1318.5, 0.22, 0.22)
+    } else if (toneId === 'bull_chime') {
+      playNote(523.25, 0, 0.14)
+      playNote(659.25, 0.14, 0.14)
+      playNote(783.99, 0.28, 0.30)
+    } else if (toneId === 'bear_pulse') {
+      playNote(440, 0, 0.18)
+      playNote(311.13, 0.25, 0.28)
+    } else if (toneId === 'soft_bell') {
+      playNote(587.33, 0, 0.55, 0.12)
+      playNote(1174.66, 0, 0.35, 0.05)
+    }
+    setTimeout(() => { try { ctx.close() } catch (_) {} }, 900)
+  } catch (_) {}
+}
+
+function NotifPreviewCard({ styleDef, isBull }) {
+  const t = isBull ? styleDef.up : styleDef.dn
+  return (
+    <div style={{
+      borderRadius: 14,
+      padding: '10px 12px',
+      background: t.bg,
+      borderTop: t.borderTop || t.border,
+      borderRight: t.border,
+      borderBottom: t.border,
+      borderLeft: t.borderLeft || t.border,
+      boxShadow: t.boxShadow || '0 6px 18px rgba(0,0,0,0.3)',
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <span style={{
+          fontSize: 9, fontWeight: 800, fontFamily: 'var(--mono)',
+          padding: '2px 7px', borderRadius: 999,
+          background: t.badgeBg, border: t.badgeBorder, color: t.dirColor,
+          whiteSpace: 'nowrap',
+        }}>{isBull ? '▲ UP' : '▼ DOWN'}</span>
+        <span style={{ fontSize: 13, fontWeight: 800, color: '#FFFFFF', letterSpacing: '-.01em' }}>
+          {isBull ? 'BTCUSDT' : 'ETHUSDT'}
+        </span>
+        <span style={{
+          fontSize: 9, fontWeight: 700, fontFamily: 'var(--mono)',
+          padding: '1px 6px', borderRadius: 6,
+          background: 'rgba(255,255,255,0.12)', color: '#E2E8F0',
+        }}>15m</span>
+        <span style={{
+          marginLeft: 'auto', fontSize: 12, fontWeight: 800, fontFamily: 'var(--mono)',
+          color: t.pctColor,
+        }}>{isBull ? '+3.42%' : '-2.85%'}</span>
+      </div>
+      <div style={{
+        marginTop: 5, fontSize: 11, fontWeight: 700,
+        color: t.patternColor, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+      }}>
+        {isBull ? 'EMA 9/20 Bullish Cross' : 'RSI Overbought Rejection'}
+      </div>
+    </div>
+  )
+}
+
 export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
   const nativeBridge = typeof window !== 'undefined' ? window.CoinsSniperNative : null
   const isAndroid = Boolean(nativeBridge)
@@ -155,11 +362,28 @@ export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
   const [notificationSync, setNotificationSync] = React.useState(false)
   const [pushTestStatus, setPushTestStatus] = React.useState('idle')
 
-  // Native Android Background Service & Tone state
+  // Native Android Background Service, Tone & Notification Card state
   const [bgEnabled, setBgEnabled] = React.useState(() => Boolean(nativeBridge?.isBackgroundAlertsEnabled?.()))
   const [scanMode, setScanMode] = React.useState(() => nativeBridge?.getScanMode?.() || 'work_15m')
-  const [alertTone, setAlertTone] = React.useState(() => nativeBridge?.getAlertTone?.() || 'radar_ping')
+  const [alertTone, setAlertTone] = React.useState(() => {
+    if (nativeBridge?.getAlertTone) return nativeBridge.getAlertTone() || 'radar_ping'
+    try { return localStorage.getItem(WEB_TONE_KEY) || 'radar_ping' } catch { return 'radar_ping' }
+  })
   const [customToneTitle, setCustomToneTitle] = React.useState(() => nativeBridge?.getCustomToneTitle?.() || 'Default Ringtone')
+  const [cardStyleId, setCardStyleId] = React.useState(() => {
+    if (nativeBridge?.getNotificationCardStyle) return nativeBridge.getNotificationCardStyle() || 'emerald_crimson'
+    try { return localStorage.getItem(CARD_STYLE_KEY) || 'emerald_crimson' } catch { return 'emerald_crimson' }
+  })
+
+  const selectedCardStyle = NOTIFICATION_CARD_STYLES.find(s => s.id === cardStyleId) || NOTIFICATION_CARD_STYLES[0]
+
+  React.useEffect(() => {
+    const onCustomTone = (e) => {
+      if (e?.detail?.title) setCustomToneTitle(String(e.detail.title))
+    }
+    window.addEventListener('coinsniper:custom-tone', onCustomTone)
+    return () => window.removeEventListener('coinsniper:custom-tone', onCustomTone)
+  }, [])
 
   const applyNotificationPatch = async patch => {
     setNotificationSync(true)
@@ -187,6 +411,32 @@ export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
     setBgEnabled(next)
   }
 
+  const selectTone = (toneId) => {
+    if (toneId === 'custom') {
+      if (isAndroid) {
+        nativeBridge.pickCustomTone?.()
+        setAlertTone('custom')
+      }
+      return
+    }
+    setAlertTone(toneId)
+    try { localStorage.setItem(WEB_TONE_KEY, toneId) } catch {}
+    if (isAndroid && nativeBridge?.setAlertTone) {
+      // Android automatically saves AND plays the tone once
+      nativeBridge.setAlertTone(toneId)
+    } else {
+      playWebPreviewTone(toneId)
+    }
+  }
+
+  const selectCardStyle = (styleId) => {
+    setCardStyleId(styleId)
+    try { localStorage.setItem(CARD_STYLE_KEY, styleId) } catch {}
+    if (isAndroid && nativeBridge?.setNotificationCardStyle) {
+      nativeBridge.setNotificationCardStyle(styleId)
+    }
+  }
+
   React.useEffect(() => { setTgToken(cfg.tgToken || '') }, [cfg.tgToken])
   React.useEffect(() => { setTgChatId(cfg.tgChatId || '') }, [cfg.tgChatId])
 
@@ -211,7 +461,7 @@ export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
 
   return (
     <div>
-      <SectionHeader title="Alerts" sub="Pattern-signal alerts only · 3 alert options + Background Service controls" />
+      <SectionHeader title="Alerts & Notifications" sub="Pattern-signal alerts · Tone preview · 5 notification card designs" />
 
       {/* Option 1: Sound & Tone Alert */}
       <div style={cardStyle}>
@@ -222,46 +472,124 @@ export function AlertsSection({ cfg, set, update, user, saveNowWithPatch }) {
           </div>
           <Toggle checked={!!cfg.soundEnabled} onChange={v => set('soundEnabled', v)} />
         </div>
-        <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', marginBottom: isAndroid ? 8 : 0 }}>
-          {cfg.soundEnabled ? 'Plays tone only when a pattern signal matches' : 'Silent mode'}
+        <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', marginBottom: 8 }}>
+          {cfg.soundEnabled ? 'Tap any tone below to hear it once & select' : 'Silent mode'}
         </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+          <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text2)' }}>🔊 Alert Tone (tap to preview once):</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {NATIVE_TONES.filter(t => isAndroid || t.id !== 'custom').map(t => {
+              const active = alertTone === t.id
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => selectTone(t.id)}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: 7,
+                    fontSize: 10,
+                    fontFamily: 'var(--mono)',
+                    fontWeight: active ? 700 : 500,
+                    cursor: 'pointer',
+                    border: `1px solid ${active ? '#ff6b00' : 'var(--border2)'}`,
+                    background: active ? 'rgba(255,107,0,0.16)' : 'var(--bg1)',
+                    color: active ? '#ff6b00' : 'var(--text2)',
+                  }}
+                >
+                  {t.id === 'custom' && alertTone === 'custom' ? `Custom (${customToneTitle})` : t.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Notification Card Style Picker (5 styles + live Preview Card) */}
+      <div style={cardStyle}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+          <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>Notification Card Design</span>
+          <span style={{ ...badgeStyle, background: 'rgba(16,185,129,0.12)', color: '#10b981', border: '1px solid rgba(16,185,129,0.35)' }}>
+            5 STYLES
+          </span>
+        </div>
+        <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', marginBottom: 10 }}>
+          Choose a card style · Live preview updates instantly (Asset, TF, Pattern & Change %)
+        </div>
+
+        {/* 5 style selector chips */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+          {NOTIFICATION_CARD_STYLES.map(s => {
+            const active = cardStyleId === s.id
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => selectCardStyle(s.id)}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 7,
+                  fontSize: 10,
+                  fontFamily: 'var(--mono)',
+                  fontWeight: active ? 700 : 500,
+                  cursor: 'pointer',
+                  border: `1px solid ${active ? '#10b981' : 'var(--border2)'}`,
+                  background: active ? 'rgba(16,185,129,0.15)' : 'var(--bg1)',
+                  color: active ? '#10b981' : 'var(--text2)',
+                }}
+              >
+                {s.label}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Live Preview Box */}
+        <div style={{
+          background: 'rgba(0,0,0,0.28)',
+          border: '1px dashed var(--border2)',
+          borderRadius: 12,
+          padding: 10,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 9, fontFamily: 'var(--mono)', fontWeight: 700, color: 'var(--text3)', letterSpacing: '.08em' }}>
+              PREVIEW · {selectedCardStyle.label.toUpperCase()}
+            </span>
+            <span style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)' }}>
+              {selectedCardStyle.desc}
+            </span>
+          </div>
+          <NotifPreviewCard styleDef={selectedCardStyle} isBull={true} />
+          <NotifPreviewCard styleDef={selectedCardStyle} isBull={false} />
+        </div>
+
         {isAndroid && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-            <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text2)' }}>Alert Tone:</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {NATIVE_TONES.map(t => {
-                const active = alertTone === t.id
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      if (t.id === 'custom') {
-                        nativeBridge.pickCustomTone?.()
-                        setAlertTone('custom')
-                        setTimeout(() => setCustomToneTitle(nativeBridge.getCustomToneTitle?.() || 'Custom Tone'), 800)
-                      } else {
-                        nativeBridge.setAlertTone?.(t.id)
-                        setAlertTone(t.id)
-                      }
-                    }}
-                    style={{
-                      padding: '6px 10px',
-                      borderRadius: 7,
-                      fontSize: 10,
-                      fontFamily: 'var(--mono)',
-                      fontWeight: active ? 700 : 500,
-                      cursor: 'pointer',
-                      border: `1px solid ${active ? '#ff6b00' : 'var(--border2)'}`,
-                      background: active ? 'rgba(255,107,0,0.16)' : 'var(--bg1)',
-                      color: active ? '#ff6b00' : 'var(--text2)',
-                    }}
-                  >
-                    {t.id === 'custom' && alertTone === 'custom' ? `Custom (${customToneTitle})` : t.label}
-                  </button>
-                )
-              })}
-            </div>
+          <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
+            <button
+              type="button"
+              onClick={() => nativeBridge.sendTestPatternAlert?.(true)}
+              style={{
+                flex: 1, padding: '8px', borderRadius: 7, cursor: 'pointer',
+                border: '1px solid rgba(16,185,129,0.5)', background: 'rgba(16,185,129,0.12)',
+                color: '#10b981', fontFamily: 'var(--mono)', fontSize: 10, fontWeight: 700,
+              }}
+            >
+              Preview UP on Phone
+            </button>
+            <button
+              type="button"
+              onClick={() => nativeBridge.sendTestPatternAlert?.(false)}
+              style={{
+                flex: 1, padding: '8px', borderRadius: 7, cursor: 'pointer',
+                border: '1px solid rgba(239,68,68,0.5)', background: 'rgba(239,68,68,0.12)',
+                color: '#ef4444', fontFamily: 'var(--mono)', fontSize: 10, fontWeight: 700,
+              }}
+            >
+              Preview DOWN on Phone
+            </button>
           </div>
         )}
       </div>
