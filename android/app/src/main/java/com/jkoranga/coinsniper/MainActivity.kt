@@ -75,8 +75,25 @@ class MainActivity : AppCompatActivity() {
     private var pageErrorOccurred = false
     private var authDialog: Dialog? = null
     private var authWebView: WebView? = null
-    private var pendingDeepLinkSymbol: String? = null
-    private var pendingDeepLinkTf: String? = null
+    private data class PendingDeepLink(
+        val symbol: String,
+        val tf: String,
+        val pattern: String,
+        val side: String,
+        val changePct: Double?,
+        val time: Long
+    ) {
+        fun toJsonString(): String = org.json.JSONObject().apply {
+            put("symbol", symbol)
+            put("tf", tf)
+            put("pattern", pattern)
+            put("side", side)
+            if (changePct != null && changePct.isFinite()) put("changePct", changePct)
+            put("time", time)
+        }.toString()
+    }
+
+    private var pendingDeepLink: PendingDeepLink? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
@@ -229,49 +246,77 @@ class MainActivity : AppCompatActivity() {
         deliverPendingDeepLinkIfReady()
     }
 
+    private fun normalizeChartTimeframe(raw: String?): String = when (raw?.trim()?.lowercase()) {
+        "1", "1m" -> "1m"
+        "3", "3m" -> "3m"
+        "5", "5m" -> "5m"
+        "15", "15m" -> "15m"
+        "30", "30m" -> "30m"
+        "60", "1h" -> "1h"
+        "240", "4h" -> "4h"
+        "d", "1d", "day" -> "1d"
+        else -> "15m"
+    }
+
     private fun extractDeepLink(intent: Intent?) {
         if (intent == null) return
         val extraSym = intent.getStringExtra(AppConfig.EXTRA_CHART_SYMBOL)
-        val extraTf = intent.getStringExtra(AppConfig.EXTRA_CHART_TF)
         if (!extraSym.isNullOrBlank()) {
-            pendingDeepLinkSymbol = extraSym
-            pendingDeepLinkTf = extraTf ?: "15m"
+            val sideRaw = intent.getStringExtra(AppConfig.EXTRA_CHART_SIDE) ?: "bull"
+            val hasPct = intent.hasExtra(AppConfig.EXTRA_CHART_CHANGE_PCT)
+            pendingDeepLink = PendingDeepLink(
+                symbol = extraSym.trim().uppercase(),
+                tf = normalizeChartTimeframe(intent.getStringExtra(AppConfig.EXTRA_CHART_TF)),
+                pattern = intent.getStringExtra(AppConfig.EXTRA_CHART_PATTERN).orEmpty().ifBlank { "Signal Alert" },
+                side = if (sideRaw.equals("bear", true) || sideRaw.equals("sell", true) || sideRaw.equals("down", true)) "bear" else "bull",
+                changePct = if (hasPct) intent.getDoubleExtra(AppConfig.EXTRA_CHART_CHANGE_PCT, 0.0) else null,
+                time = intent.getLongExtra(AppConfig.EXTRA_CHART_TIME, System.currentTimeMillis())
+            )
             return
         }
         val data = intent.data
         if (data?.scheme == "coinsniper" && data.host == "chart") {
-            pendingDeepLinkSymbol = data.getQueryParameter("symbol")
-            pendingDeepLinkTf = data.getQueryParameter("tf") ?: "15m"
+            val sym = data.getQueryParameter("symbol")
+            if (!sym.isNullOrBlank()) {
+                val sideRaw = data.getQueryParameter("side") ?: "bull"
+                val pct = data.getQueryParameter("changePct")?.toDoubleOrNull()
+                val time = data.getQueryParameter("time")?.toLongOrNull() ?: System.currentTimeMillis()
+                pendingDeepLink = PendingDeepLink(
+                    symbol = sym.trim().uppercase(),
+                    tf = normalizeChartTimeframe(data.getQueryParameter("tf")),
+                    pattern = data.getQueryParameter("pattern").orEmpty().ifBlank { "Signal Alert" },
+                    side = if (sideRaw.equals("bear", true) || sideRaw.equals("sell", true) || sideRaw.equals("down", true)) "bear" else "bull",
+                    changePct = pct,
+                    time = time
+                )
+            }
         }
     }
 
     private fun deliverPendingDeepLinkIfReady() {
-        val sym = pendingDeepLinkSymbol ?: return
+        val link = pendingDeepLink ?: return
         if (!webViewInitialized) return
-        val tf = pendingDeepLinkTf ?: "15m"
-        pendingDeepLinkSymbol = null
-        pendingDeepLinkTf = null
 
-        val safeSym = sym.replace("'", "")
-        val safeTf = tf.replace("'", "")
-        // Switch timeframe tab if present, and dispatch deep-link event/hash for live chart opening
+        val jsonLiteral = link.toJsonString()
+        // Keep pendingDeepLink queued until React confirms __COINS_SNIPER_READY (or consumes via bridge)
         val js = """
             (function(){
-              window.__COINS_SNIPER_DEEPLINK = { symbol: '$safeSym', tf: '$safeTf' };
-              window.dispatchEvent(new CustomEvent('coinsniper:open-chart', { detail: { symbol: '$safeSym', tf: '$safeTf' } }));
-              var tfBtns = document.querySelectorAll('nav button, .bottom-nav-v2 button');
-              for (var i = 0; i < tfBtns.length; i++) {
-                if ((tfBtns[i].textContent || '').trim().toLowerCase() === '$safeTf'.toLowerCase()) {
-                  tfBtns[i].click();
-                  break;
-                }
+              var payload = $jsonLiteral;
+              window.__COINS_SNIPER_DEEPLINK = payload;
+              if (window.__COINS_SNIPER_READY) {
+                window.dispatchEvent(new CustomEvent('coinsniper:open-chart', { detail: payload }));
+                return 'dispatched';
               }
+              return 'queued';
             })();
         """.trimIndent()
-        binding.webView.postDelayed({
-            binding.webView.evaluateJavascript(js, null)
-        }, 600L)
-        Toast.makeText(this, "Opened $safeSym ($safeTf)", Toast.LENGTH_SHORT).show()
+        binding.webView.post {
+            binding.webView.evaluateJavascript(js) { res ->
+                if (res != null && res.contains("dispatched")) {
+                    pendingDeepLink = null
+                }
+            }
+        }
     }
 
     private fun handleDoubleBackExit() {
@@ -1144,6 +1189,13 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getLastSyncTime(): String = offlineCache.getLastSyncFormatted()
+
+        @JavascriptInterface
+        fun consumePendingDeepLink(): String {
+            val link = pendingDeepLink ?: return ""
+            pendingDeepLink = null
+            return link.toJsonString()
+        }
 
         @JavascriptInterface
         fun isAdsEnabled(): Boolean = AdConfig.isAdsEnabled

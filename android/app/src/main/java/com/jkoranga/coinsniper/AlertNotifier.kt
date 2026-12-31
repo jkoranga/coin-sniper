@@ -104,21 +104,36 @@ object AlertNotifier {
         }
     }
 
-    fun buildChartDeepLinkIntent(context: Context, symbol: String, timeframe: String, pattern: String): PendingIntent {
+    fun buildChartDeepLinkIntent(
+        context: Context,
+        symbol: String,
+        timeframe: String,
+        pattern: String,
+        isBull: Boolean = true,
+        changePct: Double = 0.0,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): PendingIntent {
+        val side = if (isBull) "bull" else "bear"
         val uri = Uri.Builder()
             .scheme("coinsniper")
             .authority("chart")
             .appendQueryParameter("symbol", symbol)
             .appendQueryParameter("tf", timeframe)
             .appendQueryParameter("pattern", pattern)
+            .appendQueryParameter("side", side)
+            .appendQueryParameter("changePct", changePct.toString())
+            .appendQueryParameter("time", timestampMillis.toString())
             .build()
         val intent = Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(AppConfig.EXTRA_CHART_SYMBOL, symbol)
             putExtra(AppConfig.EXTRA_CHART_TF, timeframe)
             putExtra(AppConfig.EXTRA_CHART_PATTERN, pattern)
+            putExtra(AppConfig.EXTRA_CHART_SIDE, side)
+            putExtra(AppConfig.EXTRA_CHART_CHANGE_PCT, changePct)
+            putExtra(AppConfig.EXTRA_CHART_TIME, timestampMillis)
         }
-        val reqCode = (symbol + timeframe + pattern).hashCode()
+        val reqCode = (symbol + timeframe + pattern + side).hashCode()
         return PendingIntent.getActivity(
             context,
             reqCode,
@@ -183,7 +198,17 @@ object AlertNotifier {
             .setPriority(if (prefs.alertTone == AlertTone.SILENT) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
-            .setContentIntent(buildChartDeepLinkIntent(context, signal.symbol, signal.timeframe, signal.pattern))
+            .setContentIntent(
+                buildChartDeepLinkIntent(
+                    context = context,
+                    symbol = signal.symbol,
+                    timeframe = signal.timeframe,
+                    pattern = signal.pattern,
+                    isBull = signal.isBull,
+                    changePct = signal.changePct,
+                    timestampMillis = signal.timestampMillis
+                )
+            )
             .build()
 
         val id = (signal.symbol + signal.timeframe + signal.pattern).hashCode() and 0x7FFFFFFF

@@ -781,12 +781,71 @@ export default function App() {
   const [settingsOpenCount, setSettingsOpenCount] = useState(0)
   const [showPatterns,   setShowPatterns]   = useState(false)
   const [createPatternRequest, setCreatePatternRequest] = useState(null)
+  const [openChartRequest, setOpenChartRequest] = useState(null)
   const [prevTab,        setPrevTab]        = useState(() => ssGetTab())
   const [userTappedTabs, setUserTappedTabs] = useState(() => ssGetTapped())
   const [showExitWarning,setShowExitWarning]= useState(false)
   const [exitHint, setExitHint] = useState('')
   const [isOnline,       setIsOnline]       = useState(() => navigator.onLine)
   const [backOnline,     setBackOnline]     = useState(false)
+
+  useEffect(() => {
+    const VALID_TFS = ['1m','3m','5m','15m','30m','1h','4h','1d']
+    const normalizeTf = (raw) => {
+      const s = String(raw || '').trim().toLowerCase()
+      if (s === 'day' || s === 'd' || s === '1d') return '1d'
+      if (s === '60' || s === '1h') return '1h'
+      if (s === '240' || s === '4h') return '4h'
+      if (VALID_TFS.includes(s)) return s
+      if (['1','3','5','15','30'].includes(s)) return `${s}m`
+      return '15m'
+    }
+    const handlePayload = (raw) => {
+      if (!raw) return
+      let payload = raw
+      if (typeof raw === 'string') {
+        try { payload = JSON.parse(raw) } catch { return }
+      }
+      const symbol = String(payload?.symbol || '').trim().toUpperCase()
+      if (!symbol || !/^[A-Z0-9:_./-]{1,80}$/.test(symbol)) return
+      const tf = normalizeTf(payload?.tf || payload?.timeframe)
+      const sideRaw = String(payload?.side || 'bull').toLowerCase()
+      const side = /^(sell|bear|down)$/.test(sideRaw) ? 'bear' : 'bull'
+      const pattern = String(payload?.pattern || payload?.scannerName || 'Signal Alert')
+      const pctNum = payload?.changePct != null && Number.isFinite(Number(payload.changePct)) ? Number(payload.changePct) : null
+      const timeNum = payload?.time != null && Number.isFinite(Number(payload.time)) ? Number(payload.time) : Date.now()
+      try { window.__COINS_SNIPER_DEEPLINK = null } catch (_) {}
+      setShowPatterns(false)
+      setShowLoginModal(false)
+      setShowExitWarning(false)
+      setActiveTab(tf)
+      setOpenChartRequest({
+        reqId: Date.now() + Math.random(),
+        symbol,
+        tf,
+        side,
+        pattern,
+        changePct: pctNum,
+        time: timeNum,
+      })
+    }
+
+    const onOpenChartEvent = (e) => handlePayload(e?.detail)
+    window.__COINS_SNIPER_READY = true
+    window.addEventListener('coinsniper:open-chart', onOpenChartEvent)
+
+    if (window.__COINS_SNIPER_DEEPLINK) {
+      handlePayload(window.__COINS_SNIPER_DEEPLINK)
+    }
+    try {
+      const nativePending = window.CoinsSniperNative?.consumePendingDeepLink?.()
+      if (nativePending) handlePayload(nativePending)
+    } catch (_) {}
+
+    return () => {
+      window.removeEventListener('coinsniper:open-chart', onOpenChartEvent)
+    }
+  }, [])
 
   const HOME_TAB    = '15m'
   const activeTabRef = React.useRef(activeTab)
@@ -1188,6 +1247,10 @@ export default function App() {
                   if (tf) setCreatePatternRequest({ id: Date.now() + Math.random(), timeframe: tf })
                   setPrevTab(tab.id)
                   setActiveTab('builder')
+                }}
+                openChartRequest={openChartRequest}
+                onOpenChartHandled={(reqId) => {
+                  setOpenChartRequest(prev => (prev && prev.reqId === reqId ? null : prev))
                 }}
                 triggerAutoScan={activeTab === tab.id && authReady && (!user || cloudSynced)}
               />

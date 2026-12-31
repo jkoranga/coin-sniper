@@ -649,7 +649,7 @@ function DetailSheet({ alert: a, onClose, onSwipe, listedAlerts, onAssetChange }
             {['Chart','Details'].map(name=><button key={name} type="button" className="btn-small" aria-pressed={panel===name} onClick={()=>setPanel(name)} style={{color:panel===name?'var(--lime)':undefined}}>{name}</button>)}
           </div>
           <div style={{position:'relative',flex:1,minHeight:0,display:panel==='Chart'?'block':'none'}}>
-          <ResultChart alert={a} assets={listedAlerts} onAssetChange={onAssetChange}/>
+          <ResultChart key={`${resultId || a.symbol}_${a.timeframe || ''}`} alert={a} assets={listedAlerts} onAssetChange={onAssetChange}/>
 
           </div>
           <div hidden={panel!=='Details'} style={{overflowY:'auto',minHeight:0,paddingTop:8}}>
@@ -702,7 +702,7 @@ function DetailSheet({ alert: a, onClose, onSwipe, listedAlerts, onAssetChange }
 export default function DeltaScannerTab({
   settings, update, saveNowWithPatch, isActive, scanReady = true,
   onGoToPatterns, onAlertCount, timeframe: tfProp,
-  triggerAutoScan,
+  triggerAutoScan, openChartRequest, onOpenChartHandled,
 }) {
   // Per-tab settings keys
   const tfKey       = k => `delta_${k}_${tfProp}`
@@ -736,6 +736,28 @@ export default function DeltaScannerTab({
   const [nextScanAt,  setNextScanAt]  = useState(null)
   const [singleSym,   setSingleSym]   = useState('')
   const [selected,    setSelected]    = useState(null)
+  useEffect(() => {
+    if (!openChartRequest) return
+    if (openChartRequest.tf !== tfProp) {
+      setSelected(null)
+      return
+    }
+    const { symbol, side, pattern, changePct, time, reqId } = openChartRequest
+    const existing = alerts.find(a => a.symbol === symbol && a.side === side && a.scannerName === pattern)
+    const alert = existing || {
+      symbol,
+      timeframe: tfProp,
+      side,
+      scannerName: pattern || 'Signal Alert',
+      time: time || Date.now(),
+      scannerIcon: side === 'bull' ? '🟢' : '🔴',
+      dailyChangePct: changePct ?? null,
+      hourlyChangePct: null,
+      details: {},
+    }
+    setSelected(alert)
+    onOpenChartHandled?.(reqId)
+  }, [openChartRequest, tfProp])
   useEffect(() => {
     if (!isActive) return
     const q = new URLSearchParams(window.location.search)

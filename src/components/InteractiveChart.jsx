@@ -275,8 +275,21 @@ function ChartPicker({ label, options, value, onChange }) {
   </div>
 }
 
+const normalizeChartTf = raw => {
+  const s = String(raw || '').trim().toLowerCase()
+  if (s === 'day' || s === 'd' || s === '1d') return '1d'
+  if (s === '60' || s === '1h') return '1h'
+  if (s === '240' || s === '4h') return '4h'
+  if (intervals[s]) return s
+  if (['1','3','5','15','30'].includes(s)) return s + 'm'
+  return '15m'
+}
+
 export default function InteractiveChart({alert, assets = [], onAssetChange, signalMarkers}) {
-  const [tf,setTf]=useState(['1m','3m','5m'].includes(alert.timeframe)?'5m':alert.timeframe==='Day'?'1d':alert.timeframe)
+  const [tf,setTf]=useState(() => normalizeChartTf(alert.timeframe))
+  useEffect(() => {
+    setTf(normalizeChartTf(alert.timeframe))
+  }, [alert.symbol, alert.timeframe, alert.time])
   const [live,setLive]=useState(false), [retry,setRetry]=useState(0)
   const [anchor,setAnchor]=useState(null), [bounds,setBounds]=useState(null), [info,setInfo]=useState('')
   const [mode,setMode]=useState('price')

@@ -140,9 +140,9 @@ jobs:
             TITLE="Coins Sniper Android (${TAG})"
           else
             TAG="android-latest"
-            TITLE="Coins Sniper Android v2.6.1 (Upload & Export Fixed)"
+            TITLE="Coins Sniper Android v2.6.2 (Notification Tap Opens Exact TF Chart)"
           fi
-          NOTES="Coins Sniper Android v2.6.1 (com.jkoranga.coinsniper, targetSdk 36). Fixed Upload/Import (.json file picker via WebChromeClient.onShowFileChooser with cross-OEM compatibility) and all Export/Download options (Patterns JSON combined/individual, History CSV, and Signal Card PNG screenshots via native MediaStore Downloads bridge + DownloadListener)."
+          NOTES="Coins Sniper Android v2.6.2 (com.jkoranga.coinsniper, targetSdk 36). Fixed notification tap deep-linking so tapping any alert (cold start or while open) switches directly to the exact signal timeframe tab and opens the live chart for that coin & exact timeframe (including 1m and 3m) with pattern name, direction, and change %. Full signal metadata passed via Intent extras, coinsniper://chart URI, and reliable React ready handshake."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" CoinsSniper-debug.apk CoinsSniper-playstore.aab --clobber
           else

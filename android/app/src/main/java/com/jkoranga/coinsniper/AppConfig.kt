@@ -17,4 +17,7 @@ object AppConfig {
     const val EXTRA_CHART_SYMBOL = "chart_symbol"
     const val EXTRA_CHART_TF = "chart_tf"
     const val EXTRA_CHART_PATTERN = "chart_pattern"
+    const val EXTRA_CHART_SIDE = "chart_side"
+    const val EXTRA_CHART_CHANGE_PCT = "chart_change_pct"
+    const val EXTRA_CHART_TIME = "chart_time"
 }
